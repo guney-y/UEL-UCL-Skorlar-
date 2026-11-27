@@ -10,6 +10,7 @@ Uygulama, önceki indirme sayfasının yerine aynı özel Sites adresinde yayın
 - Ön elemeleri dahil etme/çıkarma ve takım adıyla arama.
 - Skorlar, golcü/asistçi isimleri ve doğrudan veya ikinci sarıdan kırmızı kartlar; tüm olaylarda dakika bilgisi.
 - Gol, asist ve kırmızı kartlar oyuncunun takımına göre ev sahibi ve deplasman sütunlarında gösterilir. Kendi kalesine golde kadro bilgisi esas alınır; takımı doğrulanamayan olaylar ayrı listelenir.
+- İki takımın olayları maç genelinde dakika sırasıyla ayrı satırlarda gösterilir; ev sahibi solda, deplasman sağda kalır. Uzatma dakikaları devre geçişlerine göre sıralanır.
 - Asistçi, ilgili golcünün hemen altındaki “Asist: Oyuncu · dakika” satırında gösterilir. Avrupa Ligi turuncu; Şampiyonlar Ligi lacivert ve mavi renklerle sunulur.
 - Eksik skor ve maç olayları açıkça işaretlenir. Asist dakikası ilgili golün dakikasıdır.
 - Günlük özeti kopyalama ve kullanıcının başlattığı WhatsApp paylaşımı. Uzun özetler bölünür.
@@ -34,6 +35,6 @@ npm test
 
 `worker/core.js` veri doğrulama ve normalizasyonu içerir. `worker/index.js` API ve sayfa isteklerini yanıtlar. `app/` arayüz kaynaklarıdır. `scripts/build.mjs` HTML/CSS/JS ve korunan proje paketini tek bir Cloudflare Worker modülüne ekler; `dist/server/index.js` üretilir. `.openai/hosting.json` aynı Site kimliğini korur.
 
-45 otomatik test; saat dilimi, turnuva ayrımı, kadroya göre takım eşleştirme, kendi kalesine gol, ikinci sarıdan kırmızı, golsüz maç kartları ve hata durumlarını kapsar. Testlerde sentetik maç verileri kullanılır; uygulamada sahte veriyle geri dönüş veya demo maçları yoktur. İstemci davranış testleri JSDOM üzerinde takım sütunlarını, turnuva/tarih seçimini, aramayı, ayrıntıları, hata kurtarmayı ve özet içeriğini sınar. Bunlar görsel tarayıcı testleri değildir.
+48 otomatik test; saat dilimi, turnuva ayrımı, kadroya göre takım eşleştirme, kendi kalesine gol, ikinci sarıdan kırmızı, golsüz maç kartları ve hata durumlarını kapsar. Testlerde sentetik maç verileri kullanılır; uygulamada sahte veriyle geri dönüş veya demo maçları yoktur. İstemci davranış testleri JSDOM üzerinde takım sütunlarını, turnuva/tarih seçimini, aramayı, ayrıntıları, hata kurtarmayı ve özet içeriğini sınar. Bunlar görsel tarayıcı testleri değildir.
 
 Yerel veri kontrolünde kaynak başarıyla yanıt vermiştir. Yayımlanan sürümün Cloud tarayıcısındaki görsel doğrulaması özel ChatGPT girişinde, bu ortamdan yapılan yayındaki API kontrolü ise erişim engelinde durmuştur. Yayın, Sites tarafından başarılı olarak doğrulanmıştır; canlı API'nin kullanıcının oturumundaki davranışı bu ortamdan doğrulanamamıştır.

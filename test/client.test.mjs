@@ -134,12 +134,12 @@ test('Gol, asist ve kırmızı kartlar doğru takım sütununun altında göster
     ? makeResponse({ fetchedAt: new Date().toISOString(), matches: [baseMatch] }) : makeResponse(match));
   try {
     await settle(() => !app.el('share').disabled);
-    const home = app.w.document.querySelector('[data-side="home"]');
-    const away = app.w.document.querySelector('[data-side="away"]');
-    assert.match(home.textContent, /Oyuncu A/); assert.match(home.textContent, /Oyuncu B/);
-    assert.doesNotMatch(home.textContent, /Konuk golcü|Konuk kartlı/);
-    assert.match(away.textContent, /Konuk golcü/); assert.match(away.textContent, /Konuk asistçi/);
-    assert.match(away.textContent, /Konuk kartlı/); assert.match(away.textContent, /90'\+1'/);
+    const homeText = [...app.w.document.querySelectorAll('[data-side="home"]')].map(e => e.textContent).join(' ');
+    const awayText = [...app.w.document.querySelectorAll('[data-side="away"]')].map(e => e.textContent).join(' ');
+    assert.match(homeText, /Oyuncu A/); assert.match(homeText, /Oyuncu B/);
+    assert.doesNotMatch(homeText, /Konuk golcü|Konuk kartlı/);
+    assert.match(awayText, /Konuk golcü/); assert.match(awayText, /Konuk asistçi/);
+    assert.match(awayText, /Konuk kartlı/); assert.match(awayText, /90'\+1'/);
     assert.equal(app.el('stat-reds').textContent, '1');
     assert.doesNotMatch(app.w.document.body.textContent, /reyting/i);
     app.el('copy').click(); await settle(() => Boolean(app.copied()) && !app.el('toast').hidden);
@@ -196,10 +196,9 @@ test('Her asist kendi golcüsünün altında gösterilir; aynı golcünün farkl
     ? makeResponse({ fetchedAt: new Date().toISOString(), matches: [baseMatch] }) : makeResponse(match));
   try {
     await settle(() => !app.el('share').disabled);
-    const home = app.w.document.querySelector('[data-side="home"]');
-    const rows = home.querySelectorAll('.event-goal');
+    const rows = app.w.document.querySelectorAll('[data-side="home"] .event-goal');
     assert.equal(rows.length, 2);
-    assert.equal(home.querySelectorAll('.event-assist').length, 0);
+    assert.equal(app.w.document.querySelectorAll('[data-side="home"] .event-assist').length, 0);
     assert.equal(rows[0].querySelector('.event-player').textContent, 'Orkun Kökçü');
     assert.equal(rows[0].querySelector('.event-assist-line').textContent, "Asist: Dusan Vlahovic · 90'");
     assert.doesNotMatch(rows[0].textContent, /Başka asistçi/);
@@ -263,4 +262,59 @@ test('Önbellek izni olmayan sunucudan ilk açılışta liste ve asistler düğm
     app?.dom.window.close(); globalThis.fetch = originalFetch;
     if (originalCache) Object.defineProperty(globalThis, 'caches', originalCache); else delete globalThis.caches;
   }
+});
+
+test('İki takımın gol ve kartları kaynak liste sırasından bağımsız ortak kronolojik satırlarda gösterilir', async () => {
+  const match = { ...baseMatch, homeScore: '2', awayScore: '1', goals: [
+    { minute: "90'+3'", order: 0, scorer: { name: 'Javon East', side: 'away' }, assist: { name: 'João Victor', side: 'away' } },
+    { minute: "90'", order: 1, scorer: { name: 'Orkun Kökçü', side: 'home' }, assist: { name: 'Dusan Vlahovic', side: 'home' } },
+    { minute: "75'", order: 99, scorer: { name: 'Junior Olaitan', side: 'home' }, assist: null },
+  ], redCards: [{ minute: "80'", order: 20, side: 'away', player: { name: 'Kartlı oyuncu' }, kind: 'direct' }] };
+  const app = await boot(async path => path.startsWith('/api/report')
+    ? makeResponse({ fetchedAt: new Date().toISOString(), matches: [baseMatch] }) : makeResponse(match));
+  try {
+    await settle(() => !app.el('share').disabled);
+    const rows = [...app.w.document.querySelectorAll('.chronology-row')];
+    assert.deepEqual(rows.map(r => r.dataset.minute), ["75'", "80'", "90'", "90'+3'"]);
+    assert.deepEqual(rows.map(r => r.dataset.eventSide), ['home', 'away', 'home', 'away']);
+    assert.match(rows[0].textContent, /Junior Olaitan/);
+    assert.match(rows[1].textContent, /Kartlı oyuncu/);
+    assert.match(rows[2].querySelector('.event-assist-line').textContent, /Dusan Vlahovic/);
+    assert.match(rows[3].querySelector('.event-assist-line').textContent, /João Victor/);
+    assert.ok(rows.every(r => r.querySelectorAll('[data-side]').length === 1));
+    app.el('copy').click(); await settle(() => Boolean(app.copied()) && !app.el('toast').hidden);
+    const text = app.copied();
+    assert.ok(text.indexOf('Junior Olaitan') < text.indexOf('Kartlı oyuncu'));
+    assert.ok(text.indexOf('Kartlı oyuncu') < text.indexOf('Orkun Kökçü'));
+    assert.ok(text.indexOf('Orkun Kökçü') < text.indexOf('Javon East'));
+  } finally { app.dom.window.close(); }
+});
+test('Uzatma dakikaları devre geçişlerinde gerçek futbol sırasıyla gösterilir', async () => {
+  const minutes = ["91'", "45'+10'", "90'+5'", "46'", "45'+2'"];
+  const match = { ...baseMatch, homeScore: '5', goals: minutes.map((minute, order) => ({ minute, order,
+    scorer: { name: 'Golcü ' + order, side: 'home' }, assist: null })) };
+  const app = await boot(async path => path.startsWith('/api/report')
+    ? makeResponse({ fetchedAt: new Date().toISOString(), matches: [baseMatch] }) : makeResponse(match));
+  try {
+    await settle(() => !app.el('share').disabled);
+    assert.deepEqual([...app.w.document.querySelectorAll('.chronology-row')].map(r => r.dataset.minute),
+      ["45'+2'", "45'+10'", "46'", "90'+5'", "91'"]);
+  } finally { app.dom.window.close(); }
+});
+test('Aynı dakikadaki olaylar kaynak sırasını korur; dakikası eksik olay kaybolmadan sonda yer alır', async () => {
+  const match = { ...baseMatch, goals: [{ minute: "90'", order: 8,
+    scorer: { name: 'Son golcü', side: 'home' }, assist: { name: 'Son asistçi', side: 'home' } }], redCards: [
+    { minute: 'Dakika verisi yok', order: 0, side: null, player: { name: 'Bilinmeyen kart' }, kind: 'direct' },
+    { minute: "90'", order: 2, side: 'away', player: { name: 'Önceki kart' }, kind: 'direct' },
+  ] };
+  const app = await boot(async path => path.startsWith('/api/report')
+    ? makeResponse({ fetchedAt: new Date().toISOString(), matches: [baseMatch] }) : makeResponse(match));
+  try {
+    await settle(() => !app.el('share').disabled);
+    const rows = [...app.w.document.querySelectorAll('.chronology-row')];
+    assert.equal(rows.length, 3);
+    assert.match(rows[0].textContent, /Önceki kart/);
+    assert.match(rows[1].textContent, /Son golcü/); assert.match(rows[1].textContent, /Son asistçi/);
+    assert.match(rows[2].textContent, /Bilinmeyen kart/); assert.equal(rows[2].dataset.eventSide, 'unknown');
+  } finally { app.dom.window.close(); }
 });
