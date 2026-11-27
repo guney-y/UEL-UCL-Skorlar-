@@ -25,6 +25,7 @@ function setTitle() {
   $('brand-mark').textContent = state.competition === 'champions' ? 'CL' : 'EL';
   document.title = `Europa Daily — ${competitionName()}`;
   document.body.dataset.competition = state.competition;
+  document.querySelector('meta[name="theme-color"]').setAttribute('content', state.competition === 'champions' ? '#080e28' : '#111317');
   for (const button of document.querySelectorAll('button[data-competition]')) {
     button.setAttribute('aria-pressed', String(button.dataset.competition === state.competition));
   }
@@ -112,9 +113,9 @@ function teamEvents(match, side) {
   const events = [];
   for (const [index, goal] of match.goals.entries()) {
     const order = goal.order ?? index;
-    events.push({ kind: 'goal', side: goal.scorer.side ?? goal.side ?? null, minute: goal.minute,
+    events.push({ kind: 'goal', goalKey: index, side: goal.scorer.side ?? goal.side ?? null, minute: goal.minute,
       name: goal.scorer.name, order: order * 3, note: goal.ownGoal ? 'Kendi kalesine' : goal.penalty ? 'Penaltı' : '' });
-    if (goal.assist) events.push({ kind: 'assist', side: goal.assist.side ?? null, minute: goal.minute,
+    if (goal.assist) events.push({ kind: 'assist', goalKey: index, side: goal.assist.side ?? null, minute: goal.minute,
       name: goal.assist.name, order: order * 3 + 1, note: '' });
   }
   for (const [index, card] of (match.redCards || []).entries()) {
@@ -126,7 +127,16 @@ function teamEvents(match, side) {
 }
 function eventRow(event) {
   const label = { goal: 'Gol', assist: 'Asist', red: 'Kırmızı kart' }[event.kind];
-  return `<div class="team-event event-${event.kind}" data-event-kind="${event.kind}"><span class="event-minute">${esc(event.minute)}</span><div><span class="event-kind">${label}</span><p class="event-player">${esc(event.name)}</p>${event.note ? `<span class="event-note">${esc(event.note)}</span>` : ''}</div></div>`;
+  return `<div class="team-event event-${event.kind}" data-event-kind="${event.kind}"><span class="event-minute">${esc(event.minute)}</span><div><span class="${event.kind === 'goal' ? 'sr-only' : 'event-kind'}">${label}</span><p class="event-player">${esc(event.name)}</p>${event.assist ? `<p class="event-assist-line">Asist: ${esc(event.assist.name)} · ${esc(event.assist.minute)}</p>` : ''}${event.note ? `<span class="event-note">${esc(event.note)}</span>` : ''}</div></div>`;
+}
+function teamEventRows(match, side) {
+  const events = teamEvents(match, side);
+  // Asist golün kendi kaydıyla eşleşir; aynı oyuncunun farklı golleri karışmaz.
+  // Oyuncu farklı bir takıma aitse önceki takım sütunu korunur.
+  const goals = new Set(events.filter(e => e.kind === 'goal').map(e => e.goalKey));
+  const assists = new Map(events.filter(e => e.kind === 'assist').map(e => [e.goalKey, e]));
+  return events.filter(e => e.kind !== 'assist' || !goals.has(e.goalKey))
+    .map(e => eventRow(e.kind === 'goal' ? { ...e, assist: assists.get(e.goalKey) } : e)).join('');
 }
 function renderDetail(detail) {
   const match = detail.match;
@@ -139,12 +149,12 @@ function renderDetail(detail) {
   for (const side of ['home', 'away']) {
     const events = teamEvents(match, side);
     html += `<section class="team-event-column ${side}" data-side="${side}" aria-label="${esc(match[side])} olayları"><h3>${esc(match[side])}</h3>`;
-    html += events.length ? events.map(eventRow).join('') : `<p class="team-no-events">${match.eventsAvailable ? 'Kaynakta gol, asist veya kırmızı kart bildirimi yok.' : 'Olay bilgisi doğrulanamadı.'}</p>`;
+    html += events.length ? teamEventRows(match, side) : `<p class="team-no-events">${match.eventsAvailable ? 'Kaynakta gol, asist veya kırmızı kart bildirimi yok.' : 'Olay bilgisi doğrulanamadı.'}</p>`;
     html += '</section>';
   }
   html += '</div>';
   const unknown = teamEvents(match, null);
-  if (unknown.length) html += `<section class="unassigned-events"><h3>Takımı doğrulanamayan olaylar</h3>${unknown.map(eventRow).join('')}</section>`;
+  if (unknown.length) html += `<section class="unassigned-events"><h3>Takımı doğrulanamayan olaylar</h3>${teamEventRows(match, null)}</section>`;
   for (const warning of match.warnings) html += `<p class="detail-note data-warning">${esc(warning)}</p>`;
   if (match.goals.some(g => g.assist)) html += '<p class="detail-note">Asist dakikası, ilgili golün dakikasıdır.</p>';
   html += `<a class="source-link" href="${esc(match.sourceUrl)}" target="_blank" rel="noopener noreferrer">ESPN’de maç ayrıntıları</a>`;

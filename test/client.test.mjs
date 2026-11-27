@@ -185,3 +185,40 @@ test('Turnuva değiştirilince Şampiyonlar Ligi verisi, başlığı ve özet i�
     assert.match(app.copied(), /UEFA Şampiyonlar Ligi/);
   } finally { app.dom.window.close(); }
 });
+
+test('Her asist kendi golcüsünün altında gösterilir; aynı golcünün farklı golleri karışmaz', async () => {
+  const match = { ...baseMatch, homeScore: '2', goals: [
+    { minute: "90'", order: 4, scorer: { name: 'Orkun Kökçü', side: 'home' }, assist: { name: 'Dusan Vlahovic', side: 'home' } },
+    { minute: "90'+3'", order: 6, scorer: { name: 'Orkun Kökçü', side: 'home' }, assist: { name: 'Başka asistçi', side: 'home' } },
+  ] };
+  const app = await boot(async path => path.startsWith('/api/report')
+    ? makeResponse({ fetchedAt: new Date().toISOString(), matches: [baseMatch] }) : makeResponse(match));
+  try {
+    await settle(() => !app.el('share').disabled);
+    const home = app.w.document.querySelector('[data-side="home"]');
+    const rows = home.querySelectorAll('.event-goal');
+    assert.equal(rows.length, 2);
+    assert.equal(home.querySelectorAll('.event-assist').length, 0);
+    assert.equal(rows[0].querySelector('.event-player').textContent, 'Orkun Kökçü');
+    assert.equal(rows[0].querySelector('.event-assist-line').textContent, "Asist: Dusan Vlahovic · 90'");
+    assert.doesNotMatch(rows[0].textContent, /Başka asistçi/);
+    assert.match(rows[1].querySelector('.event-assist-line').textContent, /Başka asistçi/);
+    assert.doesNotMatch(rows[1].textContent, /Vlahovic/);
+    assert.equal(app.el('stat-assists').textContent, '2');
+    app.el('copy').click(); await settle(() => Boolean(app.copied()) && !app.el('toast').hidden);
+    assert.match(app.copied(), /90' Asist: Dusan Vlahovic/);
+  } finally { app.dom.window.close(); }
+});
+test('Takımı farklı olan asistçi yanlış takımın gol satırına taşınmaz', async () => {
+  const match = { ...detailed, goals: [{ ...detailed.goals[0], assist: { name: 'Konuk asistçi', side: 'away' } }] };
+  const app = await boot(async path => path.startsWith('/api/report')
+    ? makeResponse({ fetchedAt: new Date().toISOString(), matches: [baseMatch] }) : makeResponse(match));
+  try {
+    await settle(() => !app.el('share').disabled);
+    const home = app.w.document.querySelector('[data-side="home"]');
+    const away = app.w.document.querySelector('[data-side="away"]');
+    assert.doesNotMatch(home.textContent, /Konuk asistçi/);
+    assert.match(away.textContent, /Konuk asistçi/);
+    assert.equal(home.querySelectorAll('.event-assist-line').length, 0);
+  } finally { app.dom.window.close(); }
+});
