@@ -1,0 +1,19 @@
+EUROPA DAILY — ÜCRETSİZ AVRUPA LİGİ ÖZETİ
+
+Durum: Proje hazırdır. Telefon bağlı değildir; günlük gönderim henüz etkin değil.
+
+1. Node.js 24 LTS kurun (en az 24.5).
+2. Terminalde bu klasörü açıp npm ci çalıştırın.
+3. .env.example dosyasını .env adıyla kopyalayın.
+4. WHATSAPP_TO alanına ülke kodlu numaranızı girin: 905xxxxxxxxx.
+5. npm run preview ile mesajı göndermeden kontrol edin.
+6. npm run connect ile terminaldeki QR kodunu WhatsApp Bağlı cihazlar ekranından tarayın.
+7. npm start ile zamanlayıcıyı açık bırakın.
+
+Her gün 09.00 Türkiye saatiyle önceki gün başlayan maçlar özetlenir. Maç yoksa da mesaj gelir. Bilgisayar açık ve internete bağlı kalmalıdır.
+
+Oyuncu reytingleri, kabul ettiğiniz ücretsiz sürüm kapsamında veri yok olarak gösterilir. Asist dakikası ilgili golün dakikasıdır.
+
+WhatsApp bağlantısı resmî olmayan WhatsApp Web istemcisi kullanır; bağlantı/hizmet sürekliliği ve hesap kısıtlaması riski vardır. ESPN kaynağı da garanti edilmiş bir API hizmeti değildir. Ücretli API veya kredi kartı gerekmez.
+
+Ayrıntılı kurulum, hata kurtarma ve Linux servis örneği README.md içindedir.
