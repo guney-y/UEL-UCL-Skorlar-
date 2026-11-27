@@ -163,3 +163,47 @@ export async function loadMatch(id, league, fetcher = fetch) {
   }
   return normalize({ id, date: summary.header.competitions?.[0]?.date }, { ...summary, detailsRequested: true }, league);
 }
+
+// Telegram tek mesajda en fazla 4096 karakter kabul eder; satırlar mümkün olduğunca bölünmeden korunur.
+export const TELEGRAM_LIMIT = 4096;
+export const TELEGRAM_MAX_TEXT = 40000;
+export function telegramChunks(text, limit = TELEGRAM_LIMIT) {
+  const parts = []; let current = '';
+  for (const line of String(text).split('\n')) {
+    let rest = [...line];
+    while (rest.length > limit) {
+      if (current) { parts.push(current); current = ''; }
+      parts.push(rest.slice(0, limit).join('')); rest = rest.slice(limit);
+    }
+    const joined = current ? `${current}\n${rest.join('')}` : rest.join('');
+    if (current && [...joined].length > limit) { parts.push(current); current = rest.join(''); }
+    else current = joined;
+  }
+  if (current.trim()) parts.push(current);
+  return parts;
+}
+export function telegramConfig(env) {
+  const token = env?.TELEGRAM_BOT_TOKEN, chatId = env?.TELEGRAM_CHAT_ID;
+  return token && chatId ? { token: String(token), chatId: String(chatId) } : null;
+}
+// Bot anahtarı ve alıcı yalnızca sunucu ortam değişkenlerinden okunur; istemci alıcı seçemez.
+export async function sendTelegram(text, config, fetcher = fetch) {
+  const parts = telegramChunks(text);
+  for (const [i, part] of parts.entries()) {
+    let response, body;
+    try {
+      response = await fetcher(`https://api.telegram.org/bot${config.token}/sendMessage`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ chat_id: config.chatId, text: part, disable_web_page_preview: true }),
+      });
+      body = await response.json();
+    } catch {
+      throw new Error(`Telegram'a ulaşılamadı (${i}/${parts.length} parça gönderildi).`);
+    }
+    if (!response.ok || !body?.ok) {
+      const reason = typeof body?.description === 'string' ? body.description.slice(0, 200) : `HTTP ${response.status}`;
+      throw new Error(`Telegram mesajı reddetti: ${reason} (${i}/${parts.length} parça gönderildi).`);
+    }
+  }
+  return parts.length;
+}

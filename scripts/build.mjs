@@ -10,7 +10,7 @@ const constants = {
   PACKAGE_ZIP: (await readFile(new URL('../app/europa-daily.zip', import.meta.url))).toString('base64'),
 };
 const core = (await read('worker/core.js')).replace(/^export /gm, '');
-const worker = (await read('worker/index.js')).replace(/^import .+;\n/m, '');
+const worker = (await read('worker/index.js')).replace(/^import .+;\r?\n/m, '');
 await rm(new URL('../dist/', import.meta.url), { recursive: true, force: true });
 await mkdir(new URL('../dist/server/', import.meta.url), { recursive: true });
 await mkdir(new URL('../dist/.openai/', import.meta.url), { recursive: true });

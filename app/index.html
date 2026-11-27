@@ -48,9 +48,9 @@
         <h2 id="summary-heading">Maç gününün<br>kısa özeti.</h2>
         <p class="summary-description">Gol, asist ve kırmızı kartları takım takım tek bir özette topla.</p>
         <div class="summary-preview" id="summary-preview"><span class="muted">Özet hazırlanıyor…</span></div>
-        <button class="primary-button" id="share" disabled>WhatsApp’ta paylaş</button>
+        <button class="primary-button" id="share" disabled>Telegram’da paylaş</button>
         <button class="outline-button" id="copy" disabled>Özeti kopyala</button>
-        <p class="share-help">Paylaşımı sen başlatırsın. WhatsApp içinde alıcıyı seçip gönderirsin.</p>
+        <p class="share-help">Paylaşımı sen başlatırsın. Telegram botu kuruluysa özet tek tıkla sabit sohbete gider; değilse Telegram içinde alıcıyı seçip gönderirsin.</p>
       </aside>
     </div>
     <section class="automation-note"><div><h2>İki turnuva, tek maç merkezi.</h2><p>Avrupa Ligi ve Şampiyonlar Ligi arasında geçiş yap. Önceki günlere tarih seçerek dön.</p></div><span class="automation-label">Otomatik mesaj gönderimi askıda</span></section>
@@ -58,12 +58,13 @@
   </main>
   <dialog id="share-dialog" aria-labelledby="share-title">
     <div class="dialog-head"><h2 id="share-title">Günlük özeti paylaş</h2><button class="icon-button" id="close-share" aria-label="Paylaşım penceresini kapat">×</button></div>
-    <p class="dialog-help" id="share-explainer">Uzun özetler birkaç mesaja bölünür. Her parçayı WhatsApp üzerinden gönderebilirsin.</p>
+    <p class="dialog-help" id="share-explainer">Uzun özetler birkaç mesaja bölünür. Her parçayı Telegram üzerinden gönderebilirsin.</p>
     <div class="part-controls"><button class="quiet-button" id="prev-part">Önceki</button><span id="part-count" aria-live="polite"></span><button class="quiet-button" id="next-part">Sonraki</button></div>
     <label for="share-text" class="sr-only">Paylaşılacak özet parçası</label><textarea id="share-text" readonly rows="11"></textarea>
-    <div class="dialog-actions"><button class="outline-button" id="copy-part">Bu parçayı kopyala</button><a id="whatsapp-link" class="primary-button" href="https://wa.me/" target="_blank" rel="noopener noreferrer">WhatsApp’ta aç</a></div>
+    <div class="dialog-actions"><button class="outline-button" id="copy-part">Bu parçayı kopyala</button><a id="telegram-link" class="primary-button" href="https://t.me/share/url" target="_blank" rel="noopener noreferrer">Telegram’da aç</a></div>
+    <button class="primary-button bot-send" id="bot-send" hidden>Tamamını Telegram botuyla gönder</button>
     <button class="quiet-button native-share" id="native-share" hidden>Tamamını cihazınla paylaş</button>
-    <p class="dialog-help">Bu düğme otomatik mesaj göndermez; alıcıyı ve gönderimi WhatsApp içinde sen onaylarsın.</p>
+    <p class="dialog-help" id="bot-help">“Telegram’da aç” alıcıyı Telegram içinde seçmeni sağlar. Bot düğmesi yalnızca sen bastığında, sunucuda tanımlı sohbete gönderir.</p>
   </dialog>
   <div id="toast" role="status" aria-live="polite" hidden></div>
   <noscript><p class="no-script">Maçları görüntülemek için tarayıcında JavaScript’i etkinleştir.</p></noscript>

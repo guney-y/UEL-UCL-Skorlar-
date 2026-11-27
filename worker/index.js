@@ -1,4 +1,4 @@
-import { dateInIstanbul, shiftDate, validateDate, loadReport, loadMatch, LEAGUES, COMPETITIONS } from './core.js';
+import { dateInIstanbul, shiftDate, validateDate, loadReport, loadMatch, LEAGUES, COMPETITIONS, telegramConfig, sendTelegram, TELEGRAM_MAX_TEXT } from './core.js';
 
 // HTML, CSS, uygulama kodu ve indirme dosyaları build sırasında tek modüle eklenir.
 function json(value, status = 200) {
@@ -43,9 +43,25 @@ function asset(body, type, status = 200) {
     'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' https://a.espncdn.com; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'self' https://chatgpt.com https://*.chatgpt.com",
   } });
 }
+// GET: botun yapılandırılıp yapılandırılmadığını bildirir. POST: özeti sabit Telegram sohbetine gönderir.
+async function telegram(request, url, env) {
+  const config = telegramConfig(env);
+  if (request.method === 'GET') return json({ configured: Boolean(config) });
+  if (request.method !== 'POST') return json({ error: 'Desteklenmeyen istek.' }, 405);
+  const origin = request.headers.get('Origin');
+  if (origin && origin !== url.origin) return json({ error: 'Bu kaynaktan gönderime izin verilmiyor.' }, 403);
+  if (!/^application\/json\b/i.test(request.headers.get('Content-Type') || '')) return json({ error: 'İstek JSON olmalı.' }, 415);
+  if (!config) return json({ error: 'Telegram botu yapılandırılmamış.' }, 503);
+  let text;
+  try { text = (await request.json())?.text; } catch { return json({ error: 'Geçersiz istek gövdesi.' }, 400); }
+  if (typeof text !== 'string' || !text.trim() || text.length > TELEGRAM_MAX_TEXT) return json({ error: 'Gönderilecek metin geçersiz.' }, 400);
+  try { return json({ sent: await sendTelegram(text, config) }); }
+  catch (e) { return json({ error: e.message }, 502); }
+}
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
+    if (url.pathname === '/api/telegram') return telegram(request, url, env);
     if (!['GET', 'HEAD'].includes(request.method)) return json({ error: 'Desteklenmeyen istek.' }, 405);
     if (url.pathname === '/api/report') {
       const date = url.searchParams.get('date') || shiftDate(dateInIstanbul(), -1);

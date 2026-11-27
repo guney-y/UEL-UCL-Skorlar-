@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { dateInIstanbul, shiftDate, validateDate, normalize, getSource, loadReport, loadMatch } from '../worker/core.js';
+import { dateInIstanbul, shiftDate, validateDate, normalize, getSource, loadReport, loadMatch, telegramChunks, sendTelegram } from '../worker/core.js';
 import worker from '../dist/server/index.js';
 
 const event = { id: '123', date: '2026-11-26T20:00Z' };
@@ -190,4 +190,36 @@ test('Worker Şampiyonlar Ligi seçimini sunucuya taşır', async () => {
     assert.equal(r.status, 200); assert.equal((await r.json()).competition, 'champions');
     assert.ok(urls.every(url => url.includes('/uefa.champions/')));
   } finally { globalThis.fetch = original; }
+});
+
+test('Telegram parçaları 4096 karakteri aşmaz ve tüm satırları korur', () => {
+  const lines = Array.from({ length: 400 }, (_, i) => `Satır ${i} · Gol: Şükrü Öztürk [Göztepe]`);
+  const parts = telegramChunks(lines.join('\n'));
+  assert.ok(parts.length > 1);
+  assert.ok(parts.every(p => [...p].length <= 4096));
+  assert.equal(parts.join('\n'), lines.join('\n'));
+  assert.ok(telegramChunks('x'.repeat(9000)).every(p => p.length <= 4096));
+  assert.deepEqual(telegramChunks('kısa'), ['kısa']);
+});
+test('sendTelegram sabit sohbete gönderir ve Telegram hatasını bildirir', async () => {
+  const calls = [];
+  const ok = async (url, init) => { calls.push([url, JSON.parse(init.body)]); return new Response('{"ok":true}'); };
+  assert.equal(await sendTelegram('Merhaba', { token: 'T', chatId: '42' }, ok), 1);
+  assert.equal(calls[0][0], 'https://api.telegram.org/botT/sendMessage');
+  assert.equal(calls[0][1].chat_id, '42'); assert.equal(calls[0][1].text, 'Merhaba');
+  const bad = async () => new Response('{"ok":false,"description":"Bad Request: chat not found"}', { status: 400 });
+  await assert.rejects(sendTelegram('Merhaba', { token: 'T', chatId: '42' }, bad), /chat not found/);
+});
+test('Telegram API uç noktası yapılandırma, köken ve gövdeyi doğrular', async () => {
+  const req = (init = {}) => new Request('https://example.test/api/telegram', init);
+  const post = (body, headers = {}) => req({ method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body });
+  assert.deepEqual(await (await worker.fetch(req(), {})).json(), { configured: false });
+  const env = { TELEGRAM_BOT_TOKEN: 'T', TELEGRAM_CHAT_ID: '42' };
+  assert.deepEqual(await (await worker.fetch(req(), env)).json(), { configured: true });
+  assert.equal((await worker.fetch(post('{"text":"a"}'), {})).status, 503);
+  assert.equal((await worker.fetch(post('{"text":"a"}', { Origin: 'https://evil.test' }), env)).status, 403);
+  assert.equal((await worker.fetch(req({ method: 'POST', body: 'text=a' }), env)).status, 415);
+  assert.equal((await worker.fetch(post('{"text":""}'), env)).status, 400);
+  assert.equal((await worker.fetch(post('bozuk'), env)).status, 400);
+  assert.equal((await worker.fetch(req({ method: 'PUT' }), env)).status, 405);
 });

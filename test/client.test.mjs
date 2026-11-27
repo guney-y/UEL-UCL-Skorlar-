@@ -153,7 +153,7 @@ test('Takım araması kartları filtreler, ayrıntı düğmesi açılıp kapanı
     assert.match(app.el('matches').textContent, /Takım bulunamadı/);
   } finally { app.dom.window.close(); }
 });
-test('Paylaşım özeti oyuncuları içerir ve WhatsApp bağlantısı doğru metni taşır', async () => {
+test('Paylaşım özeti oyuncuları içerir ve Telegram bağlantısı doğru metni taşır', async () => {
   const app = await boot();
   try {
     await settle(() => !app.el('share').disabled);
@@ -161,10 +161,12 @@ test('Paylaşım özeti oyuncuları içerir ve WhatsApp bağlantısı doğru met
     assert.match(app.copied(), /Oyuncu A/); assert.match(app.copied(), /Oyuncu B/);
     app.el('share').click();
     assert.equal(app.el('share-dialog').hasAttribute('open'), true);
-    const url = new URL(app.el('whatsapp-link').href);
-    assert.equal(url.origin, 'https://wa.me');
-    assert.match(url.searchParams.get('text'), /Oyuncu A/);
-    assert.doesNotMatch(url.searchParams.get('text'), /reyting/i);
+    const url = new URL(app.el('telegram-link').href);
+    assert.equal(url.origin + url.pathname, 'https://t.me/share/url');
+    assert.match(url.searchParams.get('url'), /Oyuncu A/);
+    assert.doesNotMatch(url.searchParams.get('url'), /reyting/i);
+    await new Promise(r => setTimeout(r, 20));
+    assert.equal(app.el('bot-send').hidden, true);
     app.el('close-share').click(); assert.equal(app.el('share-dialog').hasAttribute('open'), false);
   } finally { app.dom.window.close(); }
 });
@@ -405,5 +407,27 @@ test('Aynı dakikadaki olaylar kaynak sırasını korur; dakikası eksik olay ka
     assert.match(rows[0].textContent, /Önceki kart/);
     assert.match(rows[1].textContent, /Son golcü/); assert.match(rows[1].textContent, /Son asistçi/);
     assert.match(rows[2].textContent, /Bilinmeyen kart/); assert.equal(rows[2].dataset.eventSide, 'unknown');
+  } finally { app.dom.window.close(); }
+});
+
+test('Telegram botu yapılandırılmışsa tam özet tek istekle sunucuya gönderilir', async () => {
+  const posts = [];
+  const app = await boot(async (path, init) => {
+    if (path === '/api/telegram') {
+      if (init?.method === 'POST') { posts.push(JSON.parse(init.body).text); return makeResponse({ sent: 1 }); }
+      return makeResponse({ configured: true });
+    }
+    return path.startsWith('/api/report')
+      ? makeResponse({ fetchedAt: new Date().toISOString(), matches: [baseMatch] })
+      : makeResponse(detailed);
+  });
+  try {
+    await settle(() => !app.el('share').disabled);
+    app.el('share').click();
+    await settle(() => !app.el('bot-send').hidden);
+    app.el('bot-send').click();
+    await settle(() => posts.length === 1 && !app.el('bot-send').disabled);
+    assert.match(posts[0], /Oyuncu A/); assert.match(posts[0], /Oyuncu B/);
+    assert.match(app.el('toast').textContent, /gönderildi/);
   } finally { app.dom.window.close(); }
 });

@@ -289,7 +289,28 @@ function renderPart() {
   $('part-count').textContent = `Parça ${state.part + 1} / ${state.parts.length}`;
   $('prev-part').disabled = state.part === 0; $('next-part').disabled = state.part === state.parts.length - 1;
   $('share-text').value = state.parts[state.part];
-  $('whatsapp-link').href = `https://wa.me/?text=${encodeURIComponent(state.parts[state.part])}`;
+  $('telegram-link').href = `https://t.me/share/url?url=${encodeURIComponent(state.parts[state.part])}`;
+}
+// Bot durumu yalnızca paylaşım penceresi açılınca sorulur; sayfa açılışında ek istek yapılmaz.
+async function checkTelegramBot() {
+  if (state.telegramBot !== undefined) { $('bot-send').hidden = !state.telegramBot; return; }
+  try {
+    const r = await fetch('/api/telegram', { cache: 'no-store' });
+    state.telegramBot = r.ok && (await r.json())?.configured === true;
+  } catch { state.telegramBot = false; }
+  $('bot-send').hidden = !state.telegramBot;
+}
+async function sendWithBot() {
+  const button = $('bot-send'), text = state.fullSummary;
+  if (!text || button.disabled) return;
+  button.disabled = true; const label = button.textContent; button.textContent = 'Gönderiliyor…';
+  try {
+    const r = await fetch('/api/telegram', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text }) });
+    const body = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(body.error || 'Gönderim başarısız.');
+    toast(`Özet Telegram'a gönderildi (${body.sent} mesaj).`);
+  } catch (e) { toast(e.message || 'Telegram gönderimi başarısız.'); }
+  finally { button.disabled = false; button.textContent = label; }
 }
 async function copyText(text) {
   try { await navigator.clipboard.writeText(text); toast('Özet panoya kopyalandı.'); }
@@ -329,7 +350,9 @@ $('copy').addEventListener('click', () => copyText(state.fullSummary));
 $('share').addEventListener('click', () => {
   state.parts = splitShare(state.fullSummary); state.part = 0; renderPart();
   $('native-share').hidden = typeof navigator.share !== 'function'; $('share-dialog').showModal();
+  checkTelegramBot();
 });
+$('bot-send').addEventListener('click', sendWithBot);
 $('close-share').addEventListener('click', () => $('share-dialog').close());
 $('prev-part').addEventListener('click', () => { if (state.part > 0) { state.part--; renderPart(); } });
 $('next-part').addEventListener('click', () => { if (state.part < state.parts.length - 1) { state.part++; renderPart(); } });
