@@ -23,3 +23,5 @@ body[data-competition="champions"]{--bg:#080e28;--surface:#101a3b;--surface2:#17
 .hero-brand{display:flex;align-items:center;gap:28px;min-width:0}.hero-content{min-width:0}.competition-logo-frame{width:112px;height:160px;flex:0 0 112px;display:grid;place-items:center}.competition-logo{display:block;width:112px;height:140px;object-fit:contain}
 @media(max-width:1000px){.hero-brand{gap:20px}.competition-logo-frame{width:88px;flex-basis:88px}.competition-logo{width:88px;height:120px}}
 @media(max-width:760px){.hero-brand{flex-direction:column;align-items:flex-start;gap:20px}.competition-logo-frame{width:80px;height:96px;flex-basis:auto}.competition-logo{width:80px;height:96px}.hero>.day-stamp{align-self:flex-start;margin-top:12px}}
+
+.telegram-button{background:#087ba8;border-color:#087ba8;color:#fff}.telegram-button:hover:not(:disabled){background:#06658b;border-color:#06658b}.summary-panel{scroll-margin-top:24px}

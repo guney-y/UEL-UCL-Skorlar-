@@ -173,7 +173,40 @@ test('Kaynak hatası maç yok şeklinde gösterilmez, paylaşım kapalı kalır'
   try {
     await settle(() => app.el('matches').textContent.includes('Veriler alınamadı'));
     assert.equal(app.el('share').disabled, true);
+    assert.equal(app.el('share-telegram').disabled, true);
     assert.doesNotMatch(app.el('matches').textContent, /maç bulunamadı/);
+  } finally { app.dom.window.close(); }
+});
+test('Telegram paylaşımı Türkçe özeti ve uzun metnin her parçasını doğru bağlantıyla açar', async () => {
+  const longMatch = { ...detailed, warnings: Array.from({ length: 40 }, (_, i) => `Not ${i}: ${'Maç ayrıntısı '.repeat(20)}`) };
+  const app = await boot(async path => makeResponse(path.startsWith('/api/report')
+    ? { fetchedAt: new Date().toISOString(), matches: [baseMatch] } : longMatch));
+  try {
+    assert.equal(app.el('share-telegram').disabled, true);
+    await settle(() => !app.el('share-telegram').disabled);
+    app.el('share-telegram').click();
+    assert.equal(app.el('share-dialog').hasAttribute('open'), true);
+    assert.equal(app.el('share-title').textContent, 'Telegram’da paylaş');
+    assert.equal(app.el('telegram-link').hidden, false);
+    assert.equal(app.el('whatsapp-link').hidden, true);
+    let count = 0;
+    const texts = [];
+    do {
+      const url = new URL(app.el('telegram-link').href);
+      assert.equal(url.origin + url.pathname, 'https://t.me/share/url');
+      assert.equal(url.searchParams.get('url'), 'https://example.test');
+      assert.equal(url.searchParams.get('text'), app.el('share-text').value);
+      assert.ok(app.el('share-text').value.length < 4096);
+      texts.push(app.el('share-text').value); count++;
+      if (app.el('next-part').disabled) break;
+      app.el('next-part').click();
+    } while (count < 100);
+    assert.ok(count > 1 && count < 100);
+    assert.match(texts.join('\n'), /Oyuncu A/); assert.match(texts.join('\n'), /Oyuncu B/);
+    for (let i = 0; i < 40; i++) assert.ok(texts.join('\n').includes(`Not ${i}:`));
+    app.el('close-share').click(); app.el('share').click();
+    assert.equal(app.el('telegram-link').hidden, true);
+    assert.equal(app.el('whatsapp-link').hidden, false);
   } finally { app.dom.window.close(); }
 });
 test('Boş maç günü paylaşılabilir bir bilgilendirme özeti üretir', async () => {

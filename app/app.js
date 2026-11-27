@@ -205,7 +205,7 @@ function render() {
   $('matches').setAttribute('aria-busy', String(busy));
   $('stat-matches').textContent = '—'; $('stat-goals').textContent = '—'; $('stat-assists').textContent = '—'; $('stat-reds').textContent = '—';
   $('assist-note').textContent = 'kaynak verisi';
-  $('copy').disabled = true; $('share').disabled = true;
+  $('copy').disabled = true; $('share').disabled = true; $('share-telegram').disabled = true;
   if (busy) {
     $('matches').innerHTML = '<div class="loading-state"><span class="spinner" aria-hidden="true"></span>Maçlar getiriliyor…</div>';
     $('match-count').textContent = 'Yükleniyor'; $('updated').textContent = 'Kaynak kontrol ediliyor…';
@@ -241,7 +241,7 @@ function render() {
   } else {
     state.fullSummary = makeSummary(matches);
     $('summary-preview').textContent = summaryPreview(matches);
-    $('copy').disabled = false; $('share').disabled = false;
+    $('copy').disabled = false; $('share').disabled = false; $('share-telegram').disabled = false;
   }
 }
 function summaryPreview(matches) {
@@ -269,17 +269,17 @@ function makeSummary(matches) {
   return lines.join('\n');
 }
 // URL uzunluğunu sınırlarken tüm satırlar ve Türkçe karakterler korunur.
-function splitShare(text) {
+function splitShare(text, limit = 5200) {
   const parts = []; let current = '';
   for (const line of text.split('\n')) {
     let rest = line;
-    while (encodeURIComponent(rest).length > 5200) {
+    while (encodeURIComponent(rest).length > limit) {
       if (current) { parts.push(current); current = ''; }
       const chars = [...rest]; let piece = '';
-      while (chars.length && encodeURIComponent(piece + chars[0]).length < 5200) piece += chars.shift();
+      while (chars.length && encodeURIComponent(piece + chars[0]).length < limit) piece += chars.shift();
       parts.push(piece); rest = chars.join('');
     }
-    if (current && encodeURIComponent(`${current}\n${rest}`).length > 5200) { parts.push(current); current = ''; }
+    if (current && encodeURIComponent(`${current}\n${rest}`).length > limit) { parts.push(current); current = ''; }
     current = current ? `${current}\n${rest}` : rest;
   }
   if (current) parts.push(current);
@@ -290,11 +290,21 @@ function renderPart() {
   $('prev-part').disabled = state.part === 0; $('next-part').disabled = state.part === state.parts.length - 1;
   $('share-text').value = state.parts[state.part];
   $('whatsapp-link').href = `https://wa.me/?text=${encodeURIComponent(state.parts[state.part])}`;
+  $('telegram-link').href = `https://t.me/share/url?${new URLSearchParams({ url: location.origin, text: state.parts[state.part] })}`;
+}
+function openShare(platform = 'whatsapp', text = state.fullSummary) {
+  const telegram = platform === 'telegram';
+  state.parts = splitShare(text, telegram ? 3500 : 5200); state.part = 0; renderPart();
+  $('share-title').textContent = telegram ? 'Telegram’da paylaş' : 'WhatsApp’ta paylaş';
+  $('share-explainer').textContent = `Uzun özetler birkaç mesaja bölünür. Her parçayı ${telegram ? 'Telegram' : 'WhatsApp'} üzerinden gönderebilirsin.`;
+  $('telegram-link').hidden = !telegram; $('whatsapp-link').hidden = telegram;
+  $('native-share').hidden = typeof navigator.share !== 'function';
+  $('share-dialog').showModal();
 }
 async function copyText(text) {
   try { await navigator.clipboard.writeText(text); toast('Özet panoya kopyalandı.'); }
   catch {
-    if (!$('share-dialog').open) { state.parts = splitShare(text); state.part = 0; renderPart(); $('share-dialog').showModal(); }
+    if (!$('share-dialog').open) openShare('whatsapp', text);
     $('share-text').focus(); $('share-text').select(); toast('Metni seçtim. Kopyalama menüsünü kullanabilirsin.');
   }
 }
@@ -326,10 +336,8 @@ $('matches').addEventListener('click', async e => {
   if (e.target.closest('[data-refresh]')) loadDay(state.date, { fresh: true, rememberSelection: false });
 });
 $('copy').addEventListener('click', () => copyText(state.fullSummary));
-$('share').addEventListener('click', () => {
-  state.parts = splitShare(state.fullSummary); state.part = 0; renderPart();
-  $('native-share').hidden = typeof navigator.share !== 'function'; $('share-dialog').showModal();
-});
+$('share').addEventListener('click', () => openShare('whatsapp'));
+$('share-telegram').addEventListener('click', () => openShare('telegram'));
 $('close-share').addEventListener('click', () => $('share-dialog').close());
 $('prev-part').addEventListener('click', () => { if (state.part > 0) { state.part--; renderPart(); } });
 $('next-part').addEventListener('click', () => { if (state.part < state.parts.length - 1) { state.part++; renderPart(); } });
