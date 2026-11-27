@@ -65,6 +65,8 @@ export default {
     if (url.pathname === '/' || url.pathname === '/index.html') return asset(PAGE_HTML, 'text/html; charset=utf-8');
     if (url.pathname === '/app.css') return asset(PAGE_CSS, 'text/css; charset=utf-8');
     if (url.pathname === '/app.js') return asset(PAGE_JS, 'application/javascript; charset=utf-8');
+    if (url.pathname === '/assets/europa-league.svg') return asset(COMPETITION_LOGOS.europa, 'image/svg+xml; charset=utf-8');
+    if (url.pathname === '/assets/champions-league.svg') return asset(COMPETITION_LOGOS.champions, 'image/svg+xml; charset=utf-8');
     if (url.pathname === '/paket') return asset(DOWNLOAD_HTML, 'text/html; charset=utf-8');
     if (url.pathname === '/download.css') return asset(DOWNLOAD_CSS, 'text/css; charset=utf-8');
     if (url.pathname === '/BASLANGIC.txt') return asset(QUICK_START, 'text/plain; charset=utf-8');

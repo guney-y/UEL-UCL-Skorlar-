@@ -42,6 +42,8 @@ function setTitle() {
   $('page-title').textContent = state.date === state.yesterday ? `Dünün ${competitionName()}.` : `${competitionName()} maçları.`;
   $('edition').textContent = `UEFA ${competitionName()}`.toLocaleUpperCase('tr-TR');
   $('brand-mark').textContent = state.competition === 'champions' ? 'CL' : 'EL';
+  $('competition-logo').src = `/assets/${state.competition === 'champions' ? 'champions' : 'europa'}-league.svg`;
+  $('competition-logo').alt = `UEFA ${competitionName()} logosu`;
   document.title = `Europa Daily — ${competitionName()}`;
   document.body.dataset.competition = state.competition;
   document.querySelector('meta[name="theme-color"]').setAttribute('content', state.competition === 'champions' ? '#080e28' : '#170e09');
