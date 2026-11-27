@@ -9,18 +9,30 @@ function json(value, status = 200) {
 }
 async function cached(url, make, ctx) {
   const key = new Request(`${url.origin}${url.pathname}?${url.searchParams.toString()}&v=3`);
-  const cache = globalThis.caches?.default;
-  if (!url.searchParams.has('refresh') && cache) {
-    const hit = await cache.match(key);
-    if (hit) return json({ ...await hit.json(), cached: true });
+  let cache;
+  if (!url.searchParams.has('refresh')) {
+    try {
+      // Önbellek bu barındırma ortamında kapalı olabilir. Getter, okuma ve
+      // kayıt çözümleme hataları kaynak isteğini engellememeli.
+      cache = globalThis.caches?.default;
+      const hit = cache ? await cache.match(key) : null;
+      if (hit) return json({ ...await hit.json(), cached: true });
+    } catch {
+      cache = undefined;
+    }
   }
+  // Kaynak hataları yalnızca kendi hata akışına gider; boş gün sayılmaz.
   const value = await make();
-  if (cache && !url.searchParams.has('refresh')) {
-    const response = new Response(JSON.stringify(value), { headers: {
-      'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=300',
-    } });
-    const save = cache.put(key, response).catch(() => {});
-    if (ctx?.waitUntil) ctx.waitUntil(save); else await save;
+  if (cache) {
+    try {
+      const response = new Response(JSON.stringify(value), { headers: {
+        'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=300',
+      } });
+      const save = Promise.resolve(cache.put(key, response)).catch(() => {});
+      if (ctx?.waitUntil) ctx.waitUntil(save); else await save;
+    } catch {
+      // Senkron yazma veya zamanlama hatası, alınmış veriyi kaybettirmez.
+    }
   }
   return json({ ...value, cached: false });
 }

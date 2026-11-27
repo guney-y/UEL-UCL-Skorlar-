@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { JSDOM } from 'jsdom';
+import worker from '../dist/server/index.js';
 
 const html = await readFile(new URL('../app/index.html', import.meta.url), 'utf8');
 const js = await readFile(new URL('../app/app.js', import.meta.url), 'utf8');
@@ -221,4 +222,45 @@ test('Takımı farklı olan asistçi yanlış takımın gol satırına taşınma
     assert.match(away.textContent, /Konuk asistçi/);
     assert.equal(home.querySelectorAll('.event-assist-line').length, 0);
   } finally { app.dom.window.close(); }
+});
+
+test('Önbellek izni olmayan sunucudan ilk açılışta liste ve asistler düğmeye basmadan gelir', async () => {
+  const originalFetch = globalThis.fetch;
+  const originalCache = Object.getOwnPropertyDescriptor(globalThis, 'caches');
+  Object.defineProperty(globalThis, 'caches', { configurable: true, value: Object.defineProperty({}, 'default', {
+    get() { throw new Error('This Worker is not permitted to access the default cache.'); },
+  }) });
+  const kickoff = new Date(Date.now() - 86400000).toISOString();
+  const competition = { date: kickoff, status: { type: { completed: true, name: 'STATUS_FULL_TIME' } }, competitors: [
+    { homeAway: 'home', score: '1', team: { id: '1', displayName: 'Örnek Ev' } },
+    { homeAway: 'away', score: '0', team: { id: '2', displayName: 'Örnek Konuk' } },
+  ] };
+  globalThis.fetch = async url => {
+    if (url.includes('/summary?')) return makeResponse({
+      header: { id: '123', league: { slug: 'uefa.europa' }, competitions: [competition] },
+      keyEvents: [{ id: 'g', type: { type: 'goal' }, scoringPlay: true, team: { id: '1' }, clock: { displayValue: "90'" },
+        participants: [{ athlete: { id: '9', displayName: 'Test Golcü' } }, { athlete: { id: '10', displayName: 'Test Asistçi' } }] }],
+    });
+    const league = new URL(url).pathname.split('/').at(-2);
+    return makeResponse({ leagues: [{ slug: league }], events: league === 'uefa.europa'
+      ? [{ id: '123', date: kickoff, competitions: [competition] }] : [] });
+  };
+  const requests = [];
+  let app;
+  try {
+    app = await boot(async path => {
+      requests.push(path);
+      return worker.fetch(new Request('https://example.test' + path));
+    });
+    await settle(() => !app.el('share').disabled);
+    assert.equal(app.w.document.querySelectorAll('.match-card').length, 1);
+    assert.match(app.el('matches').textContent, /Test Golcü/);
+    assert.match(app.w.document.querySelector('.event-assist-line').textContent, /Test Asistçi/);
+    assert.equal(app.w.document.querySelectorAll('.error-state, [data-retry]').length, 0);
+    assert.equal(requests.filter(path => path.startsWith('/api/report')).length, 1);
+    assert.ok(requests.every(path => !path.includes('refresh=1')));
+  } finally {
+    app?.dom.window.close(); globalThis.fetch = originalFetch;
+    if (originalCache) Object.defineProperty(globalThis, 'caches', originalCache); else delete globalThis.caches;
+  }
 });
