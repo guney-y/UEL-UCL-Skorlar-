@@ -8,12 +8,12 @@ const js = await readFile(new URL('../app/app.js', import.meta.url), 'utf8');
 const baseMatch = {
   id: '123', league: 'uefa.europa', kickoff: '2026-11-26T20:00Z',
   home: 'Örnek Ev', away: 'Örnek Konuk', homeScore: '1', awayScore: '0',
-  homeCrest: '', awayCrest: '', completed: true, status: 'STATUS_FULL_TIME',
+  homeCrest: '', awayCrest: '', redCards: [], eventsAvailable: true, completed: true, status: 'STATUS_FULL_TIME',
   homeShootout: null, awayShootout: null, goals: [], warnings: [],
   sourceUrl: 'https://www.espn.com/soccer/match/_/gameId/123',
 };
-const detailed = { ...baseMatch, goals: [{ minute: "45'+2'", scorer: { name: 'Oyuncu A', rating: null },
-  assist: { name: 'Oyuncu B', rating: null }, ownGoal: false, penalty: false }] };
+const detailed = { ...baseMatch, goals: [{ minute: "45'+2'", scorer: { name: 'Oyuncu A', side: 'home' },
+  assist: { name: 'Oyuncu B', side: 'home' }, ownGoal: false, penalty: false }] };
 const zero = { ...baseMatch, id: '456', home: 'Başka Ev', away: 'Başka Konuk', homeScore: '0' };
 const makeResponse = data => new Response(JSON.stringify(data), { headers: { 'Content-Type': 'application/json' } });
 async function settle(predicate) {
@@ -29,7 +29,7 @@ async function boot(fetcher) {
   let copied = '';
   w.fetch = fetcher || (async path => path.startsWith('/api/report')
     ? makeResponse({ date: new URL(path, w.location).searchParams.get('date'), fetchedAt: new Date().toISOString(), matches: [baseMatch, zero] })
-    : makeResponse(detailed));
+    : makeResponse(new URL(path, w.location).searchParams.get('id') === '456' ? zero : detailed));
   w.document.getElementById('share-dialog').showModal = function () { this.setAttribute('open', ''); };
   w.document.getElementById('share-dialog').close = function () { this.removeAttribute('open'); };
   Object.defineProperty(w.navigator, 'clipboard', { value: { writeText: async text => { copied = text; } } });
@@ -45,8 +45,8 @@ test('İstemci maç skorlarını, gol/asist ayrıntılarını ve sayıları gös
     assert.equal(app.el('stat-goals').textContent, '1');
     assert.equal(app.el('stat-assists').textContent, '1');
     assert.match(app.el('matches').textContent, /Oyuncu A/);
-    assert.match(app.el('matches').textContent, /Asist: Oyuncu B/);
-    assert.match(app.el('matches').textContent, /reytingi: veri yok/);
+    assert.match(app.el('matches').textContent, /Oyuncu B/);
+    assert.doesNotMatch(app.el('matches').textContent, /reyting/i);
   } finally { app.dom.window.close(); }
 });
 test('Takım araması kartları filtreler, ayrıntı düğmesi açılıp kapanır', async () => {
@@ -74,7 +74,7 @@ test('Paylaşım özeti oyuncuları içerir ve WhatsApp bağlantısı doğru met
     const url = new URL(app.el('whatsapp-link').href);
     assert.equal(url.origin, 'https://wa.me');
     assert.match(url.searchParams.get('text'), /Oyuncu A/);
-    assert.match(url.searchParams.get('text'), /reytingi: veri yok/);
+    assert.doesNotMatch(url.searchParams.get('text'), /reyting/i);
     app.el('close-share').click(); assert.equal(app.el('share-dialog').hasAttribute('open'), false);
   } finally { app.dom.window.close(); }
 });
@@ -122,5 +122,66 @@ test('Tarih düğmesi farklı gün için gerçek bir rapor isteği başlatır', 
     await settle(() => dates.length === 2 && !app.el('share').disabled);
     assert.notEqual(app.el('date').value, before);
     assert.equal(dates[1], app.el('date').value);
+  } finally { app.dom.window.close(); }
+});
+
+test('Gol, asist ve kırmızı kartlar doğru takım sütununun altında gösterilir', async () => {
+  const match = { ...detailed, redCards: [{ side: 'away', minute: "90'+1'", kind: 'direct', player: { name: 'Konuk kartlı' }, order: 8 }],
+    goals: [...detailed.goals, { minute: "60'", scorer: { name: 'Konuk golcü', side: 'away' },
+      assist: { name: 'Konuk asistçi', side: 'away' }, order: 6 }] };
+  const app = await boot(async path => path.startsWith('/api/report')
+    ? makeResponse({ fetchedAt: new Date().toISOString(), matches: [baseMatch] }) : makeResponse(match));
+  try {
+    await settle(() => !app.el('share').disabled);
+    const home = app.w.document.querySelector('[data-side="home"]');
+    const away = app.w.document.querySelector('[data-side="away"]');
+    assert.match(home.textContent, /Oyuncu A/); assert.match(home.textContent, /Oyuncu B/);
+    assert.doesNotMatch(home.textContent, /Konuk golcü|Konuk kartlı/);
+    assert.match(away.textContent, /Konuk golcü/); assert.match(away.textContent, /Konuk asistçi/);
+    assert.match(away.textContent, /Konuk kartlı/); assert.match(away.textContent, /90'\+1'/);
+    assert.equal(app.el('stat-reds').textContent, '1');
+    assert.doesNotMatch(app.w.document.body.textContent, /reyting/i);
+    app.el('copy').click(); await settle(() => Boolean(app.copied()) && !app.el('toast').hidden);
+    assert.match(app.copied(), /\[Örnek Ev\]/); assert.match(app.copied(), /\[Örnek Konuk\]/);
+    assert.match(app.copied(), /Kırmızı kart: Konuk kartlı/);
+    assert.doesNotMatch(app.copied(), /reyting/i);
+  } finally { app.dom.window.close(); }
+});
+test('0–0 maçın ayrıntıları da alınır; kırmızı kart atlanmaz', async () => {
+  let details = 0;
+  const zeroWithRed = { ...zero, redCards: [{ side: 'home', minute: "33'", kind: 'second-yellow', player: { name: 'İkinci sarı gören' } }] };
+  const app = await boot(async path => {
+    if (path.startsWith('/api/report')) return makeResponse({ fetchedAt: new Date().toISOString(), matches: [zero] });
+    details++; return makeResponse(zeroWithRed);
+  });
+  try {
+    await settle(() => !app.el('share').disabled);
+    assert.equal(details, 1); assert.equal(app.el('stat-reds').textContent, '1');
+    assert.match(app.el('matches').textContent, /İkinci sarı gören/);
+    assert.match(app.el('matches').textContent, /İkinci sarıdan/);
+    assert.equal(app.el('stat-goals').textContent, '0');
+  } finally { app.dom.window.close(); }
+});
+test('Turnuva değiştirilince Şampiyonlar Ligi verisi, başlığı ve özet içeriği güncellenir', async () => {
+  const requested = [];
+  const app = await boot(async path => {
+    const url = new URL(path, 'https://example.test');
+    if (path.startsWith('/api/report')) {
+      const competition = url.searchParams.get('competition'); requested.push(competition);
+      return makeResponse({ fetchedAt: new Date().toISOString(), matches: [{ ...baseMatch,
+        league: competition === 'champions' ? 'uefa.champions' : 'uefa.europa' }] });
+    }
+    return makeResponse({ ...detailed, league: url.searchParams.get('league') });
+  });
+  try {
+    await settle(() => !app.el('share').disabled);
+    app.el('competition-champions').click();
+    await settle(() => requested.length === 2 && !app.el('share').disabled);
+    assert.deepEqual(requested, ['europa', 'champions']);
+    assert.match(app.el('page-title').textContent, /Şampiyonlar Ligi/);
+    assert.equal(app.el('competition-champions').getAttribute('aria-pressed'), 'true');
+    assert.equal(app.el('competition-europa').getAttribute('aria-pressed'), 'false');
+    app.el('copy').click(); await settle(() => Boolean(app.copied()) && !app.el('toast').hidden);
+    assert.match(app.copied(), /UEFA Şampiyonlar Ligi/);
   } finally { app.dom.window.close(); }
 });

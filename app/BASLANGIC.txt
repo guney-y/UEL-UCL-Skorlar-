@@ -12,7 +12,7 @@ Durum: Proje hazırdır. Telefon bağlı değildir; günlük gönderim henüz et
 
 Her gün 09.00 Türkiye saatiyle önceki gün başlayan maçlar özetlenir. Maç yoksa da mesaj gelir. Bilgisayar açık ve internete bağlı kalmalıdır.
 
-Oyuncu reytingleri, kabul ettiğiniz ücretsiz sürüm kapsamında veri yok olarak gösterilir. Asist dakikası ilgili golün dakikasıdır.
+Asist dakikası ilgili golün dakikasıdır. Bu dosya ilk yerel uygulamanın arşiv kılavuzudur; güncel web uygulaması Avrupa Ligi ve Şampiyonlar Ligi'ni destekler.
 
 WhatsApp bağlantısı resmî olmayan WhatsApp Web istemcisi kullanır; bağlantı/hizmet sürekliliği ve hesap kısıtlaması riski vardır. ESPN kaynağı da garanti edilmiş bir API hizmeti değildir. Ücretli API veya kredi kartı gerekmez.
 

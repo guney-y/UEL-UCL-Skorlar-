@@ -5,22 +5,26 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#111317">
   <meta name="robots" content="noindex,nofollow">
-  <meta name="description" content="Avrupa Ligi maç skorları, golcüler, asistler ve paylaşılabilir günlük maç özeti.">
-  <title>Europa Daily — Avrupa Ligi maç özeti</title>
+  <meta name="description" content="Avrupa Ligi ve Şampiyonlar Ligi skorları; takım takım gol, asist ve kırmızı kart bilgileri.">
+  <title>Europa Daily — UEFA maç merkezi</title>
   <link rel="stylesheet" href="/app.css">
   <script src="/app.js" defer></script>
 </head>
 <body>
   <header class="topbar">
-    <a href="/" class="brand" aria-label="Europa Daily ana sayfa"><span class="brand-mark" aria-hidden="true">EL</span><span>europa<span class="brand-light">daily</span><span class="beta">WEB</span></span></a>
+    <a href="/" class="brand" aria-label="Europa Daily ana sayfa"><span class="brand-mark" id="brand-mark" aria-hidden="true">EL</span><span>europa<span class="brand-light">daily</span><span class="beta">WEB</span></span></a>
     <nav aria-label="Ana menü"><a href="/" aria-current="page">Maç merkezi</a><a href="/paket">Proje paketi</a></nav>
-    <span class="edition">UEFA AVRUPA LİGİ</span>
+    <span class="edition" id="edition">UEFA AVRUPA LİGİ</span>
   </header>
   <main class="shell">
     <section class="hero" aria-labelledby="page-title">
-      <div><p class="eyebrow">HER MAÇIN HİKÂYESİ, TEK ÖZETTE</p><h1 id="page-title">Dünün Avrupa Ligi.</h1><p class="hero-copy">Skorlar, golcüler ve asistler. Günü seç, maçları incele, özetini paylaş.</p></div>
+      <div><p class="eyebrow">HER MAÇIN HİKÂYESİ, TEK ÖZETTE</p><h1 id="page-title">Dünün Avrupa Ligi.</h1><p class="hero-copy">Skorlar, golcüler, asistler ve kırmızı kartlar. İki turnuva, takım takım maç ayrıntıları.</p></div>
       <div class="day-stamp"><span id="stamp-day">—</span><span id="stamp-month">MAÇ GÜNÜ</span></div>
     </section>
+    <div class="competition-switch" role="group" aria-label="Turnuva seçimi">
+      <button id="competition-europa" data-competition="europa" aria-pressed="true">Avrupa Ligi</button>
+      <button id="competition-champions" data-competition="champions" aria-pressed="false">Şampiyonlar Ligi</button>
+    </div>
     <section class="toolbar" aria-label="Tarih ve veri kontrolleri">
       <div class="date-controls"><button class="icon-button" id="prev-day" aria-label="Bir önceki gün">‹</button><label class="date-label" for="date">Maç günü<input type="date" id="date" min="2000-01-01" required></label><button class="icon-button" id="next-day" aria-label="Bir sonraki gün">›</button><button class="quiet-button" id="yesterday">Düne dön</button></div>
       <div class="refresh-controls"><span class="updated" id="updated">Türkiye saati · UTC+3</span><button class="quiet-button" id="refresh">Yenile <span aria-hidden="true">↻</span></button></div>
@@ -30,7 +34,7 @@
       <div class="stat"><span id="stat-matches" class="stat-number">—</span><span>MAÇ</span></div>
       <div class="stat"><span id="stat-goals" class="stat-number">—</span><span>GOL <span class="stat-note">tamamlanan maçlar</span></span></div>
       <div class="stat"><span id="stat-assists" class="stat-number">—</span><span>ASİST <span class="stat-note" id="assist-note">kaynak verisi</span></span></div>
-      <div class="stats-caption"><span class="mini-line" aria-hidden="true"></span><span>Bir günlük futbol.<br>Gol ve asistler, maç maç.</span></div>
+      <div class="stat"><span id="stat-reds" class="stat-number">—</span><span><span class="red-card-marker" aria-hidden="true"></span> KIRMIZI KART <span class="stat-note">kaynak verisi</span></span></div>
     </section>
     <div class="workspace">
       <section class="match-column" aria-labelledby="match-heading">
@@ -41,17 +45,16 @@
       </section>
       <aside class="summary-panel" aria-labelledby="summary-heading">
         <div class="summary-top"><span class="eyebrow">GÜNLÜK BÜLTEN</span><span class="paper-mark" aria-hidden="true">≡</span></div>
-        <h2 id="summary-heading">Sahanın özeti,<br>senin mesajında.</h2>
-        <p class="summary-description">Günün maçlarını gol ve asist ayrıntılarıyla tek bir özette topla.</p>
+        <h2 id="summary-heading">Maç gününün<br>kısa özeti.</h2>
+        <p class="summary-description">Gol, asist ve kırmızı kartları takım takım tek bir özette topla.</p>
         <div class="summary-preview" id="summary-preview"><span class="muted">Özet hazırlanıyor…</span></div>
         <button class="primary-button" id="share" disabled>WhatsApp’ta paylaş</button>
         <button class="outline-button" id="copy" disabled>Özeti kopyala</button>
         <p class="share-help">Paylaşımı sen başlatırsın. WhatsApp içinde alıcıyı seçip gönderirsin.</p>
-        <div class="rating-info"><span class="info-symbol" aria-hidden="true">i</span><div><strong>Oyuncu reytingleri</strong><p>Bu ücretsiz kaynakta bulunmuyor. Golcü ve asistçilerin reytingi “veri yok” olarak belirtilir.</p></div></div>
       </aside>
     </div>
-    <section class="automation-note"><div><h2>Günlük takibin artık tarayıcında.</h2><p>Sayfayı açtığında dünün maçları gelir. Önceki günlere tarih seçerek dönebilirsin.</p></div><span class="automation-label">Otomatik WhatsApp gönderimi etkin değil</span></section>
-    <footer><span>europa daily <span class="footer-slash">/</span> Maçların ertesi günü. · <a href="/paket">Proje paketi</a></span><span>Veri kaynağı: <a href="https://www.espn.com/soccer/scoreboard/_/league/uefa.europa" target="_blank" rel="noopener noreferrer">ESPN</a> · Saat dilimi: İstanbul</span></footer>
+    <section class="automation-note"><div><h2>İki turnuva, tek maç merkezi.</h2><p>Avrupa Ligi ve Şampiyonlar Ligi arasında geçiş yap. Önceki günlere tarih seçerek dön.</p></div><span class="automation-label">Otomatik mesaj gönderimi askıda</span></section>
+    <footer><span>europa daily <span class="footer-slash">/</span> Maçların ertesi günü. · <a href="/paket">Proje paketi</a></span><span>Veri kaynağı: <a id="source-scoreboard" href="https://www.espn.com/soccer/scoreboard/_/league/uefa.europa" target="_blank" rel="noopener noreferrer">ESPN</a> · Saat dilimi: İstanbul</span></footer>
   </main>
   <dialog id="share-dialog" aria-labelledby="share-title">
     <div class="dialog-head"><h2 id="share-title">Günlük özeti paylaş</h2><button class="icon-button" id="close-share" aria-label="Paylaşım penceresini kapat">×</button></div>

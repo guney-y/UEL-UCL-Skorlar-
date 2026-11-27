@@ -1,6 +1,8 @@
 'use strict';
 const $ = id => document.getElementById(id);
-const state = { date: '', today: '', yesterday: '', status: 'loading', report: null, details: new Map(),
+const competitionNames = { europa: 'Avrupa Ligi', champions: 'Şampiyonlar Ligi' };
+const competitionName = () => competitionNames[state.competition];
+const state = { competition: 'europa', date: '', today: '', yesterday: '', status: 'loading', report: null, details: new Map(),
   expanded: new Set(), query: '', generation: 0, controller: null, parts: [], part: 0, fullSummary: '' };
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const keyOf = match => `${match.league}:${match.id}`;
@@ -18,7 +20,15 @@ function setTitle() {
   $('next-day').disabled = state.date >= state.yesterday;
   $('prev-day').disabled = state.date <= '2000-01-01';
   $('yesterday').disabled = state.date === state.yesterday;
-  $('page-title').textContent = state.date === state.yesterday ? 'Dünün Avrupa Ligi.' : 'Bir gün, Avrupa Ligi.';
+  $('page-title').textContent = state.date === state.yesterday ? `Dünün ${competitionName()}.` : `${competitionName()} maçları.`;
+  $('edition').textContent = `UEFA ${competitionName()}`.toLocaleUpperCase('tr-TR');
+  $('brand-mark').textContent = state.competition === 'champions' ? 'CL' : 'EL';
+  document.title = `Europa Daily — ${competitionName()}`;
+  document.body.dataset.competition = state.competition;
+  for (const button of document.querySelectorAll('button[data-competition]')) {
+    button.setAttribute('aria-pressed', String(button.dataset.competition === state.competition));
+  }
+  $('source-scoreboard').href = `https://www.espn.com/soccer/scoreboard/_/league/uefa.${state.competition === 'champions' ? 'champions' : 'europa'}`;
   $('stamp-day').textContent = String(Number(state.date.slice(8)));
   $('stamp-month').textContent = new Intl.DateTimeFormat('tr-TR', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(state.date)).toLocaleUpperCase('tr-TR');
 }
@@ -41,23 +51,21 @@ async function loadDay(date, fresh = false) {
   const generation = ++state.generation;
   state.date = date; state.status = 'loading'; state.report = null; state.details.clear(); state.expanded.clear();
   setTitle(); render();
-  const q = new URLSearchParams({ date, qualifiers: $('qualifiers').checked ? '1' : '0' });
+  const q = new URLSearchParams({ date, competition: state.competition, qualifiers: $('qualifiers').checked ? '1' : '0' });
   if (fresh) q.set('refresh', '1');
   try {
     const report = await api(`/api/report?${q}`, controller.signal);
     if (generation !== state.generation) return;
     if (!Array.isArray(report.matches)) throw new Error('Maç listesi okunamadı.');
     state.report = report; state.status = 'ready';
-    const finalized = report.matches.filter(m => m.completed);
     for (const match of report.matches) {
-      // Skorsuz biten maçın gol/asist listesi boş; ayrı ayrıntı isteği gerekmez.
-      const noGoals = match.completed && match.homeScore === '0' && match.awayScore === '0';
-      state.details.set(keyOf(match), { status: noGoals || !match.completed ? 'ready' : 'loading', match });
+      state.details.set(keyOf(match), { status: 'loading', match });
     }
     if (report.matches.length) state.expanded.add(keyOf(report.matches[0]));
     render(); announce(`${dateLabel(date)}: ${report.matches.length} maç bulundu.`);
     let index = 0;
-    const jobs = finalized.filter(m => !(m.homeScore === '0' && m.awayScore === '0'));
+    // 0–0 maçlarda da kırmızı kart olabileceği için her maçın olayları alınır.
+    const jobs = report.matches;
     async function runner() {
       while (index < jobs.length && generation === state.generation) {
         const match = jobs[index++];
@@ -100,20 +108,45 @@ function statusText(match) {
     STATUS_IN_PROGRESS: 'DEVAM EDİYOR', STATUS_ABANDONED: 'YARIDA KALDI', STATUS_SUSPENDED: 'DURDURULDU',
   })[match.status] || 'SONUÇ KESİNLEŞMEDİ';
 }
+function teamEvents(match, side) {
+  const events = [];
+  for (const [index, goal] of match.goals.entries()) {
+    const order = goal.order ?? index;
+    events.push({ kind: 'goal', side: goal.scorer.side ?? goal.side ?? null, minute: goal.minute,
+      name: goal.scorer.name, order: order * 3, note: goal.ownGoal ? 'Kendi kalesine' : goal.penalty ? 'Penaltı' : '' });
+    if (goal.assist) events.push({ kind: 'assist', side: goal.assist.side ?? null, minute: goal.minute,
+      name: goal.assist.name, order: order * 3 + 1, note: '' });
+  }
+  for (const [index, card] of (match.redCards || []).entries()) {
+    events.push({ kind: 'red', side: card.side ?? null, minute: card.minute, name: card.player.name,
+      order: (card.order ?? match.goals.length + index) * 3 + 2,
+      note: card.kind === 'second-yellow' ? 'İkinci sarıdan' : 'Doğrudan' });
+  }
+  return events.filter(event => event.side === side).sort((a, b) => a.order - b.order);
+}
+function eventRow(event) {
+  const label = { goal: 'Gol', assist: 'Asist', red: 'Kırmızı kart' }[event.kind];
+  return `<div class="team-event event-${event.kind}" data-event-kind="${event.kind}"><span class="event-minute">${esc(event.minute)}</span><div><span class="event-kind">${label}</span><p class="event-player">${esc(event.name)}</p>${event.note ? `<span class="event-note">${esc(event.note)}</span>` : ''}</div></div>`;
+}
 function renderDetail(detail) {
   const match = detail.match;
-  if (detail.status === 'loading') return '<p class="detail-note"><span class="spinner small-spinner" aria-hidden="true"></span> Gol ve asist ayrıntıları yükleniyor…</p>';
+  if (detail.status === 'loading') return '<p class="detail-note"><span class="spinner small-spinner" aria-hidden="true"></span> Gol, asist ve kart ayrıntıları yükleniyor…</p>';
   if (detail.status === 'error') return `<p class="detail-note data-warning">${esc(detail.error)}</p><button class="quiet-button" data-retry="${esc(keyOf(match))}">Ayrıntıları yeniden dene</button>`;
   let html = '';
   if (!match.completed) html += '<p class="detail-note">Bu maçın sonucu henüz kesinleşmedi. Kaynak güncellendiğinde yeniden kontrol edebilirsin.</p>';
-  if (match.completed && !match.goals.length && match.homeScore === '0' && match.awayScore === '0') html += '<p class="detail-note">Maçta gol olmadı.</p>';
   if (match.homeShootout !== null && match.awayShootout !== null) html += `<p class="detail-note">Seri penaltılar: ${esc(match.homeShootout)}–${esc(match.awayShootout)}. Atışlar gol/asist listesine dahil değildir.</p>`;
-  for (const goal of match.goals) {
-    const tag = goal.ownGoal ? 'Kendi kalesine' : goal.penalty ? 'Penaltı' : '';
-    html += `<div class="goal-row"><div class="goal-minute">${esc(goal.minute)}</div><div><p class="goal-name">${esc(goal.scorer.name)}${tag ? `<span class="event-tag">${esc(tag)}</span>` : ''}</p><p class="assist">${goal.assist ? `Asist: ${esc(goal.assist.name)} · ${esc(goal.minute)}` : goal.ownGoal ? 'Asist uygulanmaz' : 'Asist yok / kaynakta belirtilmedi'}</p><p class="rating">Golcü reytingi: veri yok${goal.assist ? ' · Asistçi reytingi: veri yok' : ''}</p></div></div>`;
+  html += '<div class="team-events-grid">';
+  for (const side of ['home', 'away']) {
+    const events = teamEvents(match, side);
+    html += `<section class="team-event-column ${side}" data-side="${side}" aria-label="${esc(match[side])} olayları"><h3>${esc(match[side])}</h3>`;
+    html += events.length ? events.map(eventRow).join('') : `<p class="team-no-events">${match.eventsAvailable ? 'Kaynakta gol, asist veya kırmızı kart bildirimi yok.' : 'Olay bilgisi doğrulanamadı.'}</p>`;
+    html += '</section>';
   }
+  html += '</div>';
+  const unknown = teamEvents(match, null);
+  if (unknown.length) html += `<section class="unassigned-events"><h3>Takımı doğrulanamayan olaylar</h3>${unknown.map(eventRow).join('')}</section>`;
   for (const warning of match.warnings) html += `<p class="detail-note data-warning">${esc(warning)}</p>`;
-  if (match.goals.length) html += '<p class="detail-note">Asist dakikası, ilgili golün dakikasıdır.</p>';
+  if (match.goals.some(g => g.assist)) html += '<p class="detail-note">Asist dakikası, ilgili golün dakikasıdır.</p>';
   html += `<a class="source-link" href="${esc(match.sourceUrl)}" target="_blank" rel="noopener noreferrer">ESPN’de maç ayrıntıları</a>`;
   return html;
 }
@@ -122,14 +155,14 @@ function card(match) {
   const id = `detail-${match.league.replaceAll('.', '-')}-${match.id}`;
   const score = match.completed ? `${match.homeScore ?? '?'} : ${match.awayScore ?? '?'}` : '–';
   const goalSummary = detail.status === 'loading' ? 'Ayrıntılar yükleniyor' : detail.status === 'error' ? 'Ayrıntılar alınamadı'
-    : match.goals.length ? `${match.goals.length} gol · ${match.goals.filter(g => g.assist).length} asist` : match.completed ? 'Gol yok' : 'Sonuç bekleniyor';
-  return `<article class="match-card"><button class="match-main" id="button-${id}" data-toggle="${esc(key)}" aria-expanded="${open}" aria-controls="${id}"><div class="match-top"><span class="match-state${match.completed ? '' : ' pending'}">${statusText(match)}</span><span class="match-time">${match.league.endsWith('_qual') ? 'Ön eleme · ' : ''}${timeLabel(match.kickoff)}</span></div><div class="scoreboard"><div class="team">${crest(match, 'home')}<span class="team-name">${esc(match.home)}</span></div><div class="score" aria-label="${esc(match.completed ? `${match.homeScore ?? '?'} ${match.awayScore ?? '?'}` : 'Sonuç kesinleşmedi')}">${esc(score)}</div><div class="team away">${crest(match, 'away')}<span class="team-name">${esc(match.away)}</span></div></div><div class="match-bottom"><span>${goalSummary}</span><span class="detail-toggle">Gol ve asistler <span class="detail-chevron" aria-hidden="true">⌄</span></span></div></button><div class="match-details" id="${id}"${open ? '' : ' hidden'}>${renderDetail(detail)}</div></article>`;
+    : !match.eventsAvailable ? 'Olay verisi eksik' : `${match.goals.length} gol · ${match.goals.filter(g => g.assist).length} asist · ${(match.redCards || []).length} kırmızı`;
+  return `<article class="match-card"><button class="match-main" id="button-${id}" data-toggle="${esc(key)}" aria-expanded="${open}" aria-controls="${id}"><div class="match-top"><span class="match-state${match.completed ? '' : ' pending'}">${statusText(match)}</span><span class="match-time">${match.league.endsWith('_qual') ? 'Ön eleme · ' : ''}${timeLabel(match.kickoff)}</span></div><div class="scoreboard"><div class="team">${crest(match, 'home')}<span class="team-name">${esc(match.home)}</span></div><div class="score" aria-label="${esc(match.completed ? `${match.homeScore ?? '?'} ${match.awayScore ?? '?'}` : 'Sonuç kesinleşmedi')}">${esc(score)}</div><div class="team away">${crest(match, 'away')}<span class="team-name">${esc(match.away)}</span></div></div><div class="match-bottom"><span>${goalSummary}</span><span class="detail-toggle">Gol, asist ve kartlar <span class="detail-chevron" aria-hidden="true">⌄</span></span></div></button><div class="match-details" id="${id}"${open ? '' : ' hidden'}>${renderDetail(detail)}</div></article>`;
 }
 function render() {
   const busy = state.status === 'loading';
   $('refresh').disabled = busy;
   $('matches').setAttribute('aria-busy', String(busy));
-  $('stat-matches').textContent = '—'; $('stat-goals').textContent = '—'; $('stat-assists').textContent = '—';
+  $('stat-matches').textContent = '—'; $('stat-goals').textContent = '—'; $('stat-assists').textContent = '—'; $('stat-reds').textContent = '—';
   $('assist-note').textContent = 'kaynak verisi';
   $('copy').disabled = true; $('share').disabled = true;
   if (busy) {
@@ -149,18 +182,19 @@ function render() {
     .reduce((n, m) => n + Number(m.homeScore) + Number(m.awayScore), 0);
   $('stat-matches').textContent = String(matches.length); $('stat-goals').textContent = String(totalGoals);
   $('stat-assists').textContent = loading || errors ? '—' : String(matches.reduce((n, m) => n + m.goals.filter(g => g.assist).length, 0));
+  $('stat-reds').textContent = loading || errors ? '—' : String(matches.reduce((n, m) => n + (m.redCards || []).length, 0));
   $('assist-note').textContent = loading ? `${loading} maç yükleniyor` : errors ? 'bazı veriler eksik' : 'kaynak verisi';
   $('updated').textContent = `Son kontrol ${timeLabel(state.report.fetchedAt)} · Türkiye saati`;
   const query = state.query.toLocaleLowerCase('tr-TR');
   const shown = matches.filter(m => `${m.home} ${m.away}`.toLocaleLowerCase('tr-TR').includes(query));
   $('match-count').textContent = `${shown.length}${shown.length !== matches.length ? ` / ${matches.length}` : ''} maç`;
   const focused = document.activeElement?.id;
-  if (!matches.length) $('matches').innerHTML = `<div class="empty-state"><h3>Bu tarihte maç bulunamadı.</h3><p>${esc(dateLabel(state.date))} için kaynakta Avrupa Ligi maçı yer almıyor.</p><p>Başka bir gün seçerek önceki maçları inceleyebilirsin.</p></div>`;
+  if (!matches.length) $('matches').innerHTML = `<div class="empty-state"><h3>Bu tarihte maç bulunamadı.</h3><p>${esc(dateLabel(state.date))} için kaynakta ${esc(competitionName())} maçı yer almıyor.</p><p>Başka bir gün seçerek önceki maçları inceleyebilirsin.</p></div>`;
   else if (!shown.length) $('matches').innerHTML = '<div class="empty-state"><h3>Takım bulunamadı.</h3><p>Farklı bir takım adıyla yeniden ara.</p></div>';
   else $('matches').innerHTML = shown.map(card).join('');
   if (focused) document.getElementById(focused)?.focus({ preventScroll: true });
   if (loading) {
-    $('summary-preview').textContent = `${matches.length} maç · ${totalGoals} gol\n\nGol ve asist ayrıntıları tamamlanıyor…\n${matches.length - loading - errors}/${matches.length} maç işlendi.`;
+    $('summary-preview').textContent = `${matches.length} maç · ${totalGoals} gol\n\nGol, asist ve kart ayrıntıları tamamlanıyor…\n${matches.length - loading - errors}/${matches.length} maç işlendi.`;
   } else if (errors) {
     $('summary-preview').textContent = `${errors} maçın ayrıntıları alınamadı. Tam özeti paylaşmak için maç kartındaki “Ayrıntıları yeniden dene” düğmesini veya Yenile’yi kullan.`;
   } else {
@@ -171,26 +205,29 @@ function render() {
 }
 function summaryPreview(matches) {
   const date = state.date.split('-').reverse().join('.');
-  if (!matches.length) return `AVRUPA LİGİ · ${date}\n\n${state.date === state.yesterday ? 'Dün maç oynanmadı.' : 'Bu tarihte maç bulunamadı.'}\nKaynakta seçilen günde başlayan maç bulunmuyor.`;
-  return `AVRUPA LİGİ · ${date}\n\n` + matches.map(m => `${m.home} ${m.completed ? `${m.homeScore ?? '?'}–${m.awayScore ?? '?'}` : '(kesinleşmedi)'} ${m.away}`).join('\n')
-    + '\n\nGol ve asist ayrıntıları paylaşıma dahil.\nOyuncu reytingleri: veri yok.';
+  const name = competitionName().toLocaleUpperCase('tr-TR');
+  if (!matches.length) return `${name} · ${date}\n\n${state.date === state.yesterday ? 'Dün maç oynanmadı.' : 'Bu tarihte maç bulunamadı.'}\nKaynakta seçilen günde başlayan maç bulunmuyor.`;
+  return `${name} · ${date}\n\n` + matches.map(m => `${m.home} ${m.completed ? `${m.homeScore ?? '?'}–${m.awayScore ?? '?'}` : '(kesinleşmedi)'} ${m.away}`).join('\n')
+    + '\n\nGol, asist ve kırmızı kart ayrıntıları özete dahil.';
 }
 function makeSummary(matches) {
-  const lines = [`UEFA Avrupa Ligi | ${state.date.split('-').reverse().join('.')}`, 'Maç başlangıçları Türkiye saatine göredir.', ''];
-  if (!matches.length) lines.push('Bu tarihte kaynakta başlayan Avrupa Ligi maçı bulunmadı.');
+  const lines = [`UEFA ${competitionName()} | ${state.date.split('-').reverse().join('.')}`, 'Maç başlangıçları Türkiye saatine göredir.', ''];
+  if (!matches.length) lines.push(`Bu tarihte kaynakta başlayan ${competitionName()} maçı bulunmadı.`);
   for (const m of matches) {
     lines.push(`${m.home} ${m.completed ? `${m.homeScore ?? '?'}–${m.awayScore ?? '?'}` : '(sonuç kesinleşmedi)'} ${m.away}${m.league.endsWith('_qual') ? ' [Ön eleme]' : ''}`);
     if (!m.completed) lines.push(`Durum: ${statusText(m)}`);
     if (m.homeShootout !== null && m.awayShootout !== null) lines.push(`Seri penaltılar: ${m.homeShootout}–${m.awayShootout} (gol/asist listesine dahil değil).`);
-    if (m.completed && m.homeScore === '0' && m.awayScore === '0') lines.push('Gol olmadı.');
-    for (const g of m.goals) {
-      lines.push(`${g.minute} Gol: ${g.scorer.name}${g.ownGoal ? ' [Kendi kalesine]' : g.penalty ? ' [Penaltı]' : ''} | maç reytingi: veri yok`);
-      lines.push(g.assist ? `${g.minute} Asist: ${g.assist.name} | maç reytingi: veri yok` : `Asist: ${g.ownGoal ? 'uygulanmaz' : 'yok / kaynakta belirtilmedi'}`);
+    for (const side of ['home', 'away', null]) {
+      const events = teamEvents(m, side);
+      if (side === null && !events.length) continue;
+      lines.push(side ? `[${m[side]}]` : '[Takımı doğrulanamadı]');
+      if (!events.length) lines.push(m.eventsAvailable ? 'Gol, asist veya kırmızı kart bildirimi yok.' : 'Olay bilgisi doğrulanamadı.');
+      for (const e of events) lines.push(`${e.minute} ${{ goal: 'Gol', assist: 'Asist', red: 'Kırmızı kart' }[e.kind]}: ${e.name}${e.note ? ` [${e.note}]` : ''}`);
     }
     for (const w of m.warnings) lines.push(`Veri notu: ${w}`);
     lines.push('');
   }
-  lines.push('Kaynak: ESPN. Asist dakikası ilgili golün dakikasıdır.', 'Oyuncu maç reytingleri: bu ücretsiz kaynakta veri yok.');
+  lines.push('Kaynak: ESPN. Asist dakikası ilgili golün dakikasıdır.');
   return lines.join('\n');
 }
 // URL uzunluğunu sınırlarken tüm satırlar ve Türkçe karakterler korunur.
@@ -208,7 +245,7 @@ function splitShare(text) {
     current = current ? `${current}\n${rest}` : rest;
   }
   if (current) parts.push(current);
-  return parts.map((part, i) => parts.length > 1 ? `Avrupa Ligi (${i + 1}/${parts.length})\n${part}` : part);
+  return parts.map((part, i) => parts.length > 1 ? `${competitionName()} (${i + 1}/${parts.length})\n${part}` : part);
 }
 function renderPart() {
   $('part-count').textContent = `Parça ${state.part + 1} / ${state.parts.length}`;
@@ -223,6 +260,14 @@ async function copyText(text) {
     $('share-text').focus(); $('share-text').select(); toast('Metni seçtim. Kopyalama menüsünü kullanabilirsin.');
   }
 }
+document.querySelectorAll('button[data-competition]').forEach(button => {
+  button.addEventListener('click', () => {
+    if (state.competition === button.dataset.competition) return;
+    state.competition = button.dataset.competition;
+    state.query = ''; $('search').value = '';
+    loadDay(state.date);
+  });
+});
 $('date').addEventListener('change', () => loadDay($('date').value));
 $('prev-day').addEventListener('click', () => loadDay(shift(state.date, -1)));
 $('next-day').addEventListener('click', () => loadDay(shift(state.date, 1)));
@@ -252,7 +297,7 @@ $('prev-part').addEventListener('click', () => { if (state.part > 0) { state.par
 $('next-part').addEventListener('click', () => { if (state.part < state.parts.length - 1) { state.part++; renderPart(); } });
 $('copy-part').addEventListener('click', () => copyText(state.parts[state.part]));
 $('native-share').addEventListener('click', async () => {
-  try { await navigator.share({ title: 'Avrupa Ligi günlük özeti', text: state.fullSummary }); }
+  try { await navigator.share({ title: `${competitionName()} günlük özeti`, text: state.fullSummary }); }
   catch (e) { if (e.name !== 'AbortError') toast('Paylaşım açılamadı; metni kopyalayabilirsin.'); }
 });
 document.addEventListener('visibilitychange', () => {

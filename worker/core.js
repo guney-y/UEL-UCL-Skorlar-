@@ -1,4 +1,8 @@
-export const LEAGUES = ['uefa.europa', 'uefa.europa_qual'];
+export const COMPETITIONS = {
+  europa: { name: 'Avrupa Ligi', leagues: ['uefa.europa', 'uefa.europa_qual'] },
+  champions: { name: 'Şampiyonlar Ligi', leagues: ['uefa.champions', 'uefa.champions_qual'] },
+};
+export const LEAGUES = Object.values(COMPETITIONS).flatMap(c => c.leagues);
 const ESPN = 'https://site.api.espn.com/apis/site/v2/sports/soccer';
 
 export function dateInIstanbul(now = new Date()) {
@@ -52,18 +56,52 @@ export function normalize(event, summary, league) {
   if (!home?.team?.displayName || !away?.team?.displayName || typeof state?.completed !== 'boolean') {
     throw new Error('Maç bilgileri doğrulanamadı.');
   }
-  const goals = [], seen = new Set(), warnings = [];
-  for (const play of summary.keyEvents || []) {
-    if (play.shootout || !play.scoringPlay || play.type?.type === 'goal-cancelled') continue;
-    if (play.id && seen.has(play.id)) continue;
-    if (play.id) seen.add(play.id);
+  const nameKey = name => String(name || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const sideForTeam = team => {
+    if (!team) return null;
+    for (const [side, entry] of [['home', home], ['away', away]]) {
+      if (team.id && entry.team.id && String(team.id) === String(entry.team.id)) return side;
+      if (team.displayName && nameKey(team.displayName) === nameKey(entry.team.displayName)) return side;
+    }
+    return null;
+  };
+  const memberships = new Map();
+  for (const roster of summary.rosters || []) {
+    const side = sideForTeam(roster.team);
+    if (!side) continue;
+    for (const member of roster.roster || []) {
+      if (member.athlete?.id) memberships.set(String(member.athlete.id), side);
+    }
+  }
+  const personSide = participant => memberships.get(String(participant?.athlete?.id)) ||
+    sideForTeam(participant?.athlete?.team) || sideForTeam(participant?.team);
+  const goals = [], redCards = [], seen = new Set(), warnings = [];
+  const eventsAvailable = Array.isArray(summary.keyEvents);
+  for (const [order, play] of (summary.keyEvents || []).entries()) {
+    if (play.id && seen.has(String(play.id))) continue;
+    if (play.id) seen.add(String(play.id));
     const participants = play.participants || [];
+    const eventSide = sideForTeam(play.team);
+    const typeKey = String(play.type?.type || play.type?.text || '').toLowerCase().replace(/[^a-z]/g, '');
+    const secondYellow = ['yellowredcard', 'secondyellowcard', 'secondyellow', 'secondyellowredcard'].includes(typeKey);
+    if (typeKey === 'redcard' || secondYellow) {
+      const player = participants[0]?.athlete;
+      redCards.push({ id: String(play.id || ''), minute: play.clock?.displayValue || 'Dakika verisi yok', order,
+        side: personSide(participants[0]) || eventSide,
+        player: { id: player?.id || null, name: player?.displayName || 'Oyuncu verisi yok' },
+        kind: secondYellow ? 'second-yellow' : 'direct' });
+    }
+    if (play.shootout || !play.scoringPlay || play.type?.type === 'goal-cancelled') continue;
     const ownGoal = /own.?goal/i.test(`${play.type?.type || ''} ${play.type?.text || ''} ${play.text || ''}`);
     const scorer = participants[0]?.athlete, assist = ownGoal ? null : participants[1]?.athlete;
+    // Kendi kalesine golde olayın takımı golün yazıldığı taraf olabilir.
+    // Oyuncunun kadrosu doğrulanmadan rakibe ya da ev sahibine atanmaz.
+    const scorerSide = personSide(participants[0]) || (ownGoal ? null : eventSide);
+    const assistSide = assist ? personSide(participants[1]) || eventSide : null;
     goals.push({ id: String(play.id || ''), minute: play.clock?.displayValue || 'Dakika verisi yok',
-      team: play.team?.displayName || '',
-      scorer: { id: scorer?.id || null, name: scorer?.displayName || 'Golcü verisi yok', rating: null },
-      assist: assist ? { id: assist.id || null, name: assist.displayName || 'Asistçi verisi yok', rating: null } : null,
+      team: play.team?.displayName || '', side: scorerSide, order,
+      scorer: { id: scorer?.id || null, name: scorer?.displayName || 'Golcü verisi yok', side: scorerSide },
+      assist: assist ? { id: assist.id || null, name: assist.displayName || 'Asistçi verisi yok', side: assistSide } : null,
       ownGoal, penalty: !ownGoal && /penalty/i.test(`${play.type?.type || ''} ${play.type?.text || ''}`),
     });
   }
@@ -73,24 +111,30 @@ export function normalize(event, summary, league) {
   if (Array.isArray(summary.keyEvents) && state.completed && Number.isFinite(total) && goals.length !== total) {
     warnings.push('Gol listesi skorla uyuşmuyor; kaynakta bazı olaylar eksik olabilir.');
   }
-  if (summary.detailsRequested && !Array.isArray(summary.keyEvents) && state.completed && total > 0) {
-    warnings.push('Gol ve asist ayrıntıları kaynakta bulunamadı.');
+  if (summary.detailsRequested && !eventsAvailable) {
+    warnings.push('Maç olayları kaynakta bulunamadı; gol, asist ve kart listesi doğrulanamadı.');
+  }
+  if (goals.some(g => !g.scorer.side || (g.assist && !g.assist.side)) || redCards.some(c => !c.side)) {
+    warnings.push('Bazı oyuncuların takımı doğrulanamadı; bu olaylar ayrı listelendi.');
   }
   return {
     id: String(event.id), league, kickoff: event.date || competition.date,
     home: home.team.displayName, away: away.team.displayName,
+    homeId: home.team.id ? String(home.team.id) : null, awayId: away.team.id ? String(away.team.id) : null,
     homeCrest: crest(home.team), awayCrest: crest(away.team),
     homeScore, awayScore, completed: state.completed, status: state.name || 'UNKNOWN',
     statusText: state.detail || state.description || '',
     homeShootout: home.shootoutScore === undefined ? null : String(home.shootoutScore),
     awayShootout: away.shootoutScore === undefined ? null : String(away.shootoutScore),
-    goals, warnings, sourceUrl: `https://www.espn.com/soccer/match/_/gameId/${encodeURIComponent(event.id)}`,
+    goals, redCards, eventsAvailable, warnings, sourceUrl: `https://www.espn.com/soccer/match/_/gameId/${encodeURIComponent(event.id)}`,
   };
 }
 
-export async function loadReport(date, qualifiers = true, fetcher = fetch) {
+export async function loadReport(date, qualifiers = true, fetcher = fetch, competition = 'europa') {
   validateDate(date);
-  const leagues = qualifiers ? LEAGUES : [LEAGUES[0]];
+  if (!Object.hasOwn(COMPETITIONS, competition)) throw new Error('Geçersiz turnuva seçimi.');
+  const family = COMPETITIONS[competition];
+  const leagues = qualifiers ? family.leagues : [family.leagues[0]];
   const unique = new Map();
   // Ayrıntılar ayrı isteklerle alınır; kalabalık maç günleri tek istek sınırına takılmaz.
   for (const league of leagues) {
@@ -107,7 +151,7 @@ export async function loadReport(date, qualifiers = true, fetcher = fetch) {
       }
     }
   }
-  return { date, timezone: 'Europe/Istanbul', source: 'ESPN', fetchedAt: new Date().toISOString(),
+  return { date, competition, competitionName: family.name, timezone: 'Europe/Istanbul', source: 'ESPN', fetchedAt: new Date().toISOString(),
     matches: [...unique.values()].sort((a, b) => a.kickoff.localeCompare(b.kickoff)) };
 }
 

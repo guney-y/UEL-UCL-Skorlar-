@@ -1,4 +1,4 @@
-import { dateInIstanbul, shiftDate, validateDate, loadReport, loadMatch, LEAGUES } from './core.js';
+import { dateInIstanbul, shiftDate, validateDate, loadReport, loadMatch, LEAGUES, COMPETITIONS } from './core.js';
 
 // HTML, CSS, uygulama kodu ve indirme dosyaları build sırasında tek modüle eklenir.
 function json(value, status = 200) {
@@ -8,7 +8,7 @@ function json(value, status = 200) {
   } });
 }
 async function cached(url, make, ctx) {
-  const key = new Request(`${url.origin}${url.pathname}?${url.searchParams.toString()}&v=2`);
+  const key = new Request(`${url.origin}${url.pathname}?${url.searchParams.toString()}&v=3`);
   const cache = globalThis.caches?.default;
   if (!url.searchParams.has('refresh') && cache) {
     const hit = await cache.match(key);
@@ -37,8 +37,10 @@ export default {
     if (!['GET', 'HEAD'].includes(request.method)) return json({ error: 'Desteklenmeyen istek.' }, 405);
     if (url.pathname === '/api/report') {
       const date = url.searchParams.get('date') || shiftDate(dateInIstanbul(), -1);
+      const competition = url.searchParams.get('competition') || 'europa';
+      if (!Object.hasOwn(COMPETITIONS, competition)) return json({ error: 'Geçersiz turnuva seçimi.' }, 400);
       try { validateDate(date); } catch (e) { return json({ error: e.message }, 400); }
-      try { return await cached(url, () => loadReport(date, url.searchParams.get('qualifiers') !== '0'), ctx); }
+      try { return await cached(url, () => loadReport(date, url.searchParams.get('qualifiers') !== '0', fetch, competition), ctx); }
       catch (e) { return json({ error: e.message }, 502); }
     }
     if (url.pathname === '/api/match') {
