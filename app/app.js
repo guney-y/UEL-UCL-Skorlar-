@@ -39,7 +39,7 @@ function setTitle() {
   $('next-day').disabled = state.date >= state.yesterday;
   $('prev-day').disabled = state.date <= '2000-01-01';
   $('yesterday').disabled = state.date === state.yesterday;
-  $('page-title').textContent = state.date === state.yesterday ? `Dünün ${competitionName()}.` : `${competitionName()} maçları.`;
+  $('page-title').textContent = state.date === state.yesterday ? `Dünün ${competitionName()}` : `${competitionName()} Maçları`;
   $('edition').textContent = `UEFA ${competitionName()}`.toLocaleUpperCase('tr-TR');
   $('brand-mark').textContent = state.competition === 'champions' ? 'CL' : 'EL';
   $('competition-logo').src = `/assets/${state.competition === 'champions' ? 'champions' : 'europa'}-league.svg`;
