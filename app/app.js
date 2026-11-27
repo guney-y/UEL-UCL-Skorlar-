@@ -25,7 +25,7 @@ function setTitle() {
   $('brand-mark').textContent = state.competition === 'champions' ? 'CL' : 'EL';
   document.title = `Europa Daily — ${competitionName()}`;
   document.body.dataset.competition = state.competition;
-  document.querySelector('meta[name="theme-color"]').setAttribute('content', state.competition === 'champions' ? '#080e28' : '#111317');
+  document.querySelector('meta[name="theme-color"]').setAttribute('content', state.competition === 'champions' ? '#080e28' : '#170e09');
   for (const button of document.querySelectorAll('button[data-competition]')) {
     button.setAttribute('aria-pressed', String(button.dataset.competition === state.competition));
   }
@@ -147,9 +147,8 @@ function renderDetail(detail) {
   if (match.homeShootout !== null && match.awayShootout !== null) html += `<p class="detail-note">Seri penaltılar: ${esc(match.homeShootout)}–${esc(match.awayShootout)}. Atışlar gol/asist listesine dahil değildir.</p>`;
   html += '<div class="team-events-grid">';
   for (const side of ['home', 'away']) {
-    const events = teamEvents(match, side);
     html += `<section class="team-event-column ${side}" data-side="${side}" aria-label="${esc(match[side])} olayları"><h3>${esc(match[side])}</h3>`;
-    html += events.length ? teamEventRows(match, side) : `<p class="team-no-events">${match.eventsAvailable ? 'Kaynakta gol, asist veya kırmızı kart bildirimi yok.' : 'Olay bilgisi doğrulanamadı.'}</p>`;
+    html += teamEventRows(match, side);
     html += '</section>';
   }
   html += '</div>';
@@ -229,9 +228,8 @@ function makeSummary(matches) {
     if (m.homeShootout !== null && m.awayShootout !== null) lines.push(`Seri penaltılar: ${m.homeShootout}–${m.awayShootout} (gol/asist listesine dahil değil).`);
     for (const side of ['home', 'away', null]) {
       const events = teamEvents(m, side);
-      if (side === null && !events.length) continue;
+      if (!events.length) continue;
       lines.push(side ? `[${m[side]}]` : '[Takımı doğrulanamadı]');
-      if (!events.length) lines.push(m.eventsAvailable ? 'Gol, asist veya kırmızı kart bildirimi yok.' : 'Olay bilgisi doğrulanamadı.');
       for (const e of events) lines.push(`${e.minute} ${{ goal: 'Gol', assist: 'Asist', red: 'Kırmızı kart' }[e.kind]}: ${e.name}${e.note ? ` [${e.note}]` : ''}`);
     }
     for (const w of m.warnings) lines.push(`Veri notu: ${w}`);
