@@ -2,8 +2,9 @@
 const $ = id => document.getElementById(id);
 const competitionNames = { europa: 'Avrupa Ligi', champions: 'Şampiyonlar Ligi' };
 const competitionName = () => competitionNames[state.competition];
+const selectedDatesKey = 'europa-daily.selected-dates.v1';
 const state = { competition: 'europa', date: '', today: '', yesterday: '', status: 'loading', report: null, details: new Map(),
-  expanded: new Set(), query: '', generation: 0, controller: null, parts: [], part: 0, fullSummary: '' };
+  selectedDates: {}, expanded: new Set(), query: '', generation: 0, controller: null, parts: [], part: 0, fullSummary: '' };
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const keyOf = match => `${match.league}:${match.id}`;
 function localDate(now = new Date()) {
@@ -12,6 +13,24 @@ function localDate(now = new Date()) {
   return `${p.year}-${p.month}-${p.day}`;
 }
 const shift = (date, days) => new Date(Date.parse(date) + days * 86400000).toISOString().slice(0, 10);
+function selectableDate(date) {
+  return typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date) &&
+    Number.isFinite(Date.parse(date)) && new Date(date).toISOString().slice(0, 10) === date &&
+    date >= '2000-01-01' && date <= state.yesterday;
+}
+function restoreSelectedDates() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(selectedDatesKey) || '{}');
+    for (const competition of Object.keys(competitionNames)) {
+      if (selectableDate(saved?.[competition])) state.selectedDates[competition] = saved[competition];
+    }
+  } catch { /* Depolama kullanılamasa da sekme içindeki seçimler korunur. */ }
+}
+function rememberSelectedDate(date) {
+  state.selectedDates[state.competition] = date;
+  try { localStorage.setItem(selectedDatesKey, JSON.stringify(state.selectedDates)); }
+  catch { /* Yerel depolama engeli veri yüklemeyi durdurmamalı. */ }
+}
 const dateLabel = date => new Intl.DateTimeFormat('tr-TR', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(date));
 const timeLabel = date => new Intl.DateTimeFormat('tr-TR', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Istanbul' }).format(new Date(date));
 function setTitle() {
@@ -43,14 +62,15 @@ async function api(path, signal) {
   if (!r.ok || d.error) throw new Error(d.error || 'Veri alınamadı.');
   return d;
 }
-async function loadDay(date, fresh = false) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date < '2000-01-01' || date > state.yesterday) {
+async function loadDay(date, { fresh = false, rememberSelection = true } = {}) {
+  if (!selectableDate(date)) {
     toast('Dün veya daha önceki bir tarihi seç.'); setTitle(); return;
   }
   state.controller?.abort();
   const controller = new AbortController(); state.controller = controller;
   const generation = ++state.generation;
   state.date = date; state.status = 'loading'; state.report = null; state.details.clear(); state.expanded.clear();
+  if (rememberSelection) rememberSelectedDate(date);
   setTitle(); render();
   const q = new URLSearchParams({ date, competition: state.competition, qualifiers: $('qualifiers').checked ? '1' : '0' });
   if (fresh) q.set('refresh', '1');
@@ -281,15 +301,15 @@ document.querySelectorAll('button[data-competition]').forEach(button => {
     if (state.competition === button.dataset.competition) return;
     state.competition = button.dataset.competition;
     state.query = ''; $('search').value = '';
-    loadDay(state.date);
+    loadDay(state.selectedDates[state.competition] || state.yesterday, { rememberSelection: false });
   });
 });
 $('date').addEventListener('change', () => loadDay($('date').value));
 $('prev-day').addEventListener('click', () => loadDay(shift(state.date, -1)));
 $('next-day').addEventListener('click', () => loadDay(shift(state.date, 1)));
 $('yesterday').addEventListener('click', () => loadDay(state.yesterday));
-$('refresh').addEventListener('click', () => loadDay(state.date, true));
-$('qualifiers').addEventListener('change', () => loadDay(state.date));
+$('refresh').addEventListener('click', () => loadDay(state.date, { fresh: true, rememberSelection: false }));
+$('qualifiers').addEventListener('change', () => loadDay(state.date, { rememberSelection: false }));
 $('search').addEventListener('input', e => { state.query = e.target.value; render(); });
 $('matches').addEventListener('click', async e => {
   const toggle = e.target.closest('[data-toggle]');
@@ -301,7 +321,7 @@ $('matches').addEventListener('click', async e => {
     detail.status = 'loading'; render();
     await loadDetail(detail.match, state.generation, state.controller.signal, true); return;
   }
-  if (e.target.closest('[data-refresh]')) loadDay(state.date, true);
+  if (e.target.closest('[data-refresh]')) loadDay(state.date, { fresh: true, rememberSelection: false });
 });
 $('copy').addEventListener('click', () => copyText(state.fullSummary));
 $('share').addEventListener('click', () => {
@@ -320,10 +340,11 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) return;
   const today = localDate();
   if (today !== state.today) {
-    const wasYesterday = state.date === state.yesterday;
     state.today = today; state.yesterday = shift(today, -1);
-    if (wasYesterday) loadDay(state.yesterday); else setTitle();
+    // Açıkça seçilmiş günler sabit kalır; seçim yapılmamış turnuva dünü izler.
+    if (!state.selectedDates[state.competition]) loadDay(state.yesterday, { rememberSelection: false }); else setTitle();
   }
 });
 state.today = localDate(); state.yesterday = shift(state.today, -1);
-loadDay(state.yesterday);
+restoreSelectedDates();
+loadDay(state.selectedDates[state.competition] || state.yesterday, { rememberSelection: false });

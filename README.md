@@ -7,6 +7,7 @@ Uygulama, önceki indirme sayfasının yerine aynı özel Sites adresinde yayın
 ## Özellikler
 
 - Türkiye saatine göre dünün Avrupa Ligi ve Şampiyonlar Ligi maçları; turnuva ve geçmiş tarih seçimi.
+- Her turnuvanın seçilen son tarihi bağımsız tutulur ve aynı tarayıcıda sayfa yeniden açıldığında hatırlanır. Tarih seçilmemiş turnuvalar dünü gösterir.
 - Ön elemeleri dahil etme/çıkarma ve takım adıyla arama.
 - Skorlar, golcü/asistçi isimleri ve doğrudan veya ikinci sarıdan kırmızı kartlar; tüm olaylarda dakika bilgisi.
 - Gol, asist ve kırmızı kartlar oyuncunun takımına göre ev sahibi ve deplasman sütunlarında gösterilir. Kendi kalesine golde kadro bilgisi esas alınır; takımı doğrulanamayan olaylar ayrı listelenir.
@@ -35,6 +36,6 @@ npm test
 
 `worker/core.js` veri doğrulama ve normalizasyonu içerir. `worker/index.js` API ve sayfa isteklerini yanıtlar. `app/` arayüz kaynaklarıdır. `scripts/build.mjs` HTML/CSS/JS ve korunan proje paketini tek bir Cloudflare Worker modülüne ekler; `dist/server/index.js` üretilir. `.openai/hosting.json` aynı Site kimliğini korur.
 
-48 otomatik test; saat dilimi, turnuva ayrımı, kadroya göre takım eşleştirme, kendi kalesine gol, ikinci sarıdan kırmızı, golsüz maç kartları ve hata durumlarını kapsar. Testlerde sentetik maç verileri kullanılır; uygulamada sahte veriyle geri dönüş veya demo maçları yoktur. İstemci davranış testleri JSDOM üzerinde takım sütunlarını, turnuva/tarih seçimini, aramayı, ayrıntıları, hata kurtarmayı ve özet içeriğini sınar. Bunlar görsel tarayıcı testleri değildir.
+52 otomatik test; saat dilimi, turnuva ayrımı, bağımsız tarihlerin saklanması, kadroya göre takım eşleştirme, kendi kalesine gol, ikinci sarıdan kırmızı, golsüz maç kartları ve hata durumlarını kapsar. Testlerde sentetik maç verileri kullanılır; uygulamada sahte veriyle geri dönüş veya demo maçları yoktur. İstemci davranış testleri JSDOM üzerinde takım sütunlarını, turnuva/tarih seçimini, aramayı, ayrıntıları, hata kurtarmayı ve özet içeriğini sınar. Bunlar görsel tarayıcı testleri değildir.
 
 Yerel veri kontrolünde kaynak başarıyla yanıt vermiştir. Yayımlanan sürümün Cloud tarayıcısındaki görsel doğrulaması özel ChatGPT girişinde, bu ortamdan yapılan yayındaki API kontrolü ise erişim engelinde durmuştur. Yayın, Sites tarafından başarılı olarak doğrulanmıştır; canlı API'nin kullanıcının oturumundaki davranışı bu ortamdan doğrulanamamıştır.

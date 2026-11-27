@@ -24,7 +24,7 @@ async function settle(predicate) {
   }
   throw new Error('İstemci beklenen duruma geçmedi.');
 }
-async function boot(fetcher) {
+async function boot(fetcher, { savedDates, storageBlocked = false } = {}) {
   const dom = new JSDOM(html, { url: 'https://example.test/', runScripts: 'outside-only', pretendToBeVisual: true });
   const w = dom.window;
   let copied = '';
@@ -34,9 +34,98 @@ async function boot(fetcher) {
   w.document.getElementById('share-dialog').showModal = function () { this.setAttribute('open', ''); };
   w.document.getElementById('share-dialog').close = function () { this.removeAttribute('open'); };
   Object.defineProperty(w.navigator, 'clipboard', { value: { writeText: async text => { copied = text; } } });
+  if (savedDates !== undefined) w.localStorage.setItem('europa-daily.selected-dates.v1',
+    typeof savedDates === 'string' ? savedDates : JSON.stringify(savedDates));
+  if (storageBlocked) Object.defineProperty(w, 'localStorage', { get() { throw new w.DOMException('Blocked', 'SecurityError'); } });
   w.eval(js);
   return { dom, w, el: id => w.document.getElementById(id), copied: () => copied };
 }
+
+const emptyReport = async () => makeResponse({ fetchedAt: new Date().toISOString(), matches: [] });
+async function chooseDate(app, date) {
+  app.el('date').value = date;
+  app.el('date').dispatchEvent(new app.w.Event('change'));
+  await settle(() => !app.el('share').disabled);
+}
+async function chooseCompetition(app, competition) {
+  app.el(`competition-${competition}`).click();
+  await settle(() => !app.el('share').disabled);
+}
+
+test('Her turnuvanın son tarihi bağımsız kalır ve istekler doğru tarihle yapılır', async () => {
+  const requested = [];
+  const app = await boot(async path => {
+    const q = new URL(path, 'https://example.test').searchParams;
+    requested.push([q.get('competition'), q.get('date')]);
+    return emptyReport();
+  });
+  try {
+    await settle(() => !app.el('share').disabled);
+    await chooseDate(app, '2026-11-26');
+    await chooseCompetition(app, 'champions');
+    await chooseDate(app, '2026-11-25');
+    await chooseCompetition(app, 'europa');
+    assert.equal(app.el('date').value, '2026-11-26');
+    assert.deepEqual(requested.at(-1), ['europa', '2026-11-26']);
+    app.el('prev-day').click();
+    await settle(() => !app.el('share').disabled);
+    await chooseCompetition(app, 'champions');
+    assert.equal(app.el('date').value, '2026-11-25');
+    assert.deepEqual(requested.at(-1), ['champions', '2026-11-25']);
+    await chooseDate(app, '2026-11-24');
+    await chooseCompetition(app, 'europa');
+    assert.equal(app.el('date').value, '2026-11-25');
+  } finally { app.dom.window.close(); }
+});
+
+test('Sayfa yeniden açıldığında her iki turnuvanın seçimi geri yüklenir', async () => {
+  const first = await boot(emptyReport);
+  let savedDates;
+  try {
+    await settle(() => !first.el('share').disabled);
+    await chooseDate(first, '2026-11-26');
+    await chooseCompetition(first, 'champions');
+    await chooseDate(first, '2026-11-25');
+    savedDates = first.w.localStorage.getItem('europa-daily.selected-dates.v1');
+  } finally { first.dom.window.close(); }
+  const app = await boot(emptyReport, { savedDates });
+  try {
+    await settle(() => !app.el('share').disabled);
+    assert.equal(app.el('date').value, '2026-11-26');
+    await chooseCompetition(app, 'champions');
+    assert.equal(app.el('date').value, '2026-11-25');
+  } finally { app.dom.window.close(); }
+});
+
+test('Tarayıcı depolamayı engellese bile sekmeler bağımsız tarihlerini korur', async () => {
+  const app = await boot(emptyReport, { storageBlocked: true });
+  try {
+    await settle(() => !app.el('share').disabled);
+    await chooseDate(app, '2026-11-24');
+    await chooseCompetition(app, 'champions');
+    await chooseDate(app, '2026-11-25');
+    await chooseCompetition(app, 'europa');
+    assert.equal(app.el('date').value, '2026-11-24');
+    await chooseCompetition(app, 'champions');
+    assert.equal(app.el('date').value, '2026-11-25');
+  } finally { app.dom.window.close(); }
+});
+
+test('Bozuk veya geçersiz kayıtlı tarihler yüklemeyi engellemez ve dünü sabitlemez', async () => {
+  for (const savedDates of ['{broken', { europa: '2026-02-30', champions: '2099-01-01' }]) {
+    const app = await boot(emptyReport, { savedDates });
+    try {
+      await settle(() => !app.el('share').disabled);
+      assert.equal(app.el('date').value, app.el('date').max);
+      await chooseCompetition(app, 'champions');
+      assert.equal(app.el('date').value, app.el('date').max);
+      app.el('refresh').click();
+      await settle(() => !app.el('share').disabled);
+      assert.equal(app.w.localStorage.getItem('europa-daily.selected-dates.v1'),
+        typeof savedDates === 'string' ? savedDates : JSON.stringify(savedDates));
+    } finally { app.dom.window.close(); }
+  }
+});
 
 test('İstemci maç skorlarını, gol/asist ayrıntılarını ve sayıları gösterir', async () => {
   const app = await boot();
